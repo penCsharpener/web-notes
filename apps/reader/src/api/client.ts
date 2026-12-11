@@ -42,16 +42,15 @@ export interface GetOptions {
   fetchImpl?: typeof fetch;
 }
 
-/** GET <base>/<path> with the X-User-Id header. Throws ApiError (status 0 = network failure). */
-export async function apiGet<T>(path: string, opts: GetOptions): Promise<T> {
-  const url = `${path.startsWith("/") ? path : `${API_BASE}/${path}`}${toSearch(opts.params)}`;
-  const doFetch = opts.fetchImpl ?? fetch;
+function toUrl(path: string, params?: QueryParams): string {
+  return `${path.startsWith("/") ? path : `${API_BASE}/${path}`}${toSearch(params)}`;
+}
+
+async function send<T>(url: string, init: RequestInit, fetchImpl?: typeof fetch): Promise<T> {
+  const doFetch = fetchImpl ?? fetch;
   let res: Response;
   try {
-    res = await doFetch(url, {
-      headers: { Accept: "application/json", [HEADER_USER_ID]: opts.userId },
-      signal: opts.signal,
-    });
+    res = await doFetch(url, init);
   } catch (e) {
     if (e instanceof DOMException && e.name === "AbortError") throw e;
     throw new ApiError(0, null, "Could not reach the server.");
@@ -66,4 +65,36 @@ export async function apiGet<T>(path: string, opts: GetOptions): Promise<T> {
     throw new ApiError(res.status, problem);
   }
   return (await res.json()) as T;
+}
+
+/** GET <base>/<path> with the X-User-Id header. Throws ApiError (status 0 = network failure). */
+export function apiGet<T>(path: string, opts: GetOptions): Promise<T> {
+  return send<T>(
+    toUrl(path, opts.params),
+    {
+      headers: { Accept: "application/json", [HEADER_USER_ID]: opts.userId },
+      signal: opts.signal,
+    },
+    opts.fetchImpl,
+  );
+}
+
+export type PostOptions = Omit<GetOptions, "params">;
+
+/** POST a JSON body to <base>/<path> with the X-User-Id header. Same errors as apiGet. */
+export function apiPost<T>(path: string, body: unknown, opts: PostOptions): Promise<T> {
+  return send<T>(
+    toUrl(path),
+    {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        [HEADER_USER_ID]: opts.userId,
+      },
+      body: JSON.stringify(body),
+      signal: opts.signal,
+    },
+    opts.fetchImpl,
+  );
 }

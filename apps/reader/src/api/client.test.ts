@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ApiError, apiGet } from "./client";
+import { ApiError, apiGet, apiPost } from "./client";
 
 const USER = "3f2b9c1e-7a4d-4e21-9b8f-5c0a1d2e3f4a";
 
@@ -68,6 +68,41 @@ describe("apiGet", () => {
     });
     const err = await failure(apiGet("/api/me", { userId: USER, fetchImpl: impl }));
     expect(err).toBeInstanceOf(ApiError);
+    expect(err.isNetwork).toBe(true);
+  });
+});
+
+describe("apiPost", () => {
+  test("sends a JSON body with method, content type and X-User-Id", async () => {
+    const { impl, calls } = fakeFetch(() => Response.json({ results: [] }));
+    const res = await apiPost<{ results: unknown[] }>(
+      "/api/sync/push",
+      { deviceId: "reader-x", notes: [] },
+      { userId: USER, fetchImpl: impl },
+    );
+    expect(res.results).toEqual([]);
+    expect(calls[0]?.url).toBe("/api/sync/push");
+    expect(calls[0]?.init.method).toBe("POST");
+    const headers = (calls[0]?.init.headers ?? {}) as Record<string, string>;
+    expect(headers["X-User-Id"]).toBe(USER);
+    expect(headers["Content-Type"]).toBe("application/json");
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ deviceId: "reader-x", notes: [] });
+  });
+
+  test("throws ApiError with the problem body on 400", async () => {
+    const { impl } = fakeFetch(() =>
+      Response.json({ status: 400, title: "Bad Request" }, { status: 400 }),
+    );
+    const err = await failure(apiPost("/api/sync/push", {}, { userId: USER, fetchImpl: impl }));
+    expect(err.status).toBe(400);
+    expect(err.problem?.title).toBe("Bad Request");
+  });
+
+  test("network failures become ApiError status 0", async () => {
+    const { impl } = fakeFetch(() => {
+      throw new TypeError("Failed to fetch");
+    });
+    const err = await failure(apiPost("/api/sync/push", {}, { userId: USER, fetchImpl: impl }));
     expect(err.isNetwork).toBe(true);
   });
 });

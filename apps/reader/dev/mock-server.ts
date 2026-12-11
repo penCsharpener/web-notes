@@ -223,6 +223,7 @@ function count<K extends string>(vals: string[][], name: K) {
   };
 }
 
+let mockSeq = 1000;
 const port = Number(process.env.MOCK_PORT ?? 5080);
 Bun.serve({
   port,
@@ -258,6 +259,21 @@ Bun.serve({
       return problem(404, "Not found.");
     }
     if (url.pathname === "/api/notes") return listNotes(url);
+    if (url.pathname === "/api/sync/push" && req.method === "POST") {
+      const { notes } = (await req.json()) as { deviceId: string; notes: Note[] };
+      const results = notes.map((n) => {
+        const i = NOTES.findIndex((x) => x.id === n.id);
+        const cur = NOTES[i];
+        if (cur && (n.updatedAt < cur.updatedAt || n.version <= cur.version))
+          return { id: n.id, status: "stale", seq: cur.seq, note: cur, error: null };
+        const seq = ++mockSeq;
+        const saved = { ...n, seq };
+        if (i >= 0) NOTES[i] = saved;
+        else NOTES.push(saved);
+        return { id: n.id, status: "applied", seq, note: null, error: null };
+      });
+      return json({ results, serverTime: new Date().toISOString() });
+    }
     const m = url.pathname.match(/^\/api\/notes\/([^/]+)$/);
     if (m) {
       const n = NOTES.find((x) => x.id === m[1]);

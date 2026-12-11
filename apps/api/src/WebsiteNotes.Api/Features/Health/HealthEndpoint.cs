@@ -1,3 +1,4 @@
+using System.Reflection;
 using Dapper;
 using FastEndpoints;
 using Npgsql;
@@ -8,7 +9,7 @@ public sealed class HealthResponse
 {
     public string Status { get; set; } = "ok";
     public string Db { get; set; } = "ok";
-    public string Version { get; set; } = "0.1.0";
+    public string Version { get; set; } = AppVersion.Current;
     public DateTime ServerTime { get; set; }
 }
 
@@ -39,4 +40,12 @@ public sealed class HealthEndpoint(NpgsqlDataSource ds) : EndpointWithoutRequest
         }
         await Send.OkAsync(res, ct);
     }
+}
+
+internal static class AppVersion
+{
+    /// <summary>Version from Directory.Build.props, without the +commit suffix SourceLink may add.</summary>
+    public static readonly string Current =
+        (typeof(AppVersion).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0")
+        .Split('+')[0];
 }

@@ -15,18 +15,20 @@ import {
   Copy,
   ExternalLink,
   Hourglass,
+  Pencil,
   SquareCheck,
   Tag,
   TextQuote,
   Trash2,
 } from "lucide-react";
-import { useMemo } from "react";
+import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ApiError } from "../api/client";
-import type { useNote } from "../api/hooks";
+import { type useNote, useUpdateNote } from "../api/hooks";
 import { cn } from "../lib/cn";
+import { bodyError, isChanged, type NoteEdit, parseTags } from "../lib/edit-note";
 import { keyLabel } from "./NoteCard";
 import { useToast } from "./toast";
-import { Button, IconButton } from "./ui";
+import { Button, Checkbox, IconButton, TextInput } from "./ui";
 
 const MODE_LABEL: Record<MatchMode, string> = {
   exact: "Exact URL",
@@ -58,10 +60,12 @@ function safeHref(url: string): string | null {
 type NoteQuery = ReturnType<typeof useNote>;
 
 export function NoteDetail({
+  userId,
   noteId,
   query,
   onBack,
 }: {
+  userId: string;
   noteId: string | null;
   query: NoteQuery;
   onBack: () => void;
@@ -83,7 +87,7 @@ export function NoteDetail({
         </Button>
       </div>
       {note ? (
-        <NoteView note={note} />
+        <NoteView key={note.id} note={note} userId={userId} />
       ) : query.isError ? (
         <div className="px-10 py-12 max-[719px]:px-5">
           <p className="m-0 font-semibold">
@@ -105,8 +109,9 @@ export function NoteDetail({
   );
 }
 
-function NoteView({ note }: { note: Note }) {
+function NoteView({ note, userId }: { note: Note; userId: string }) {
   const toast = useToast();
+  const [editing, setEditing] = useState(false);
   const title = deriveTitle(note);
   const html = useMemo(() => renderMarkdown(bodyWithoutTitleHeading(note.body)), [note.body]);
   const href = safeHref(note.url);
@@ -237,6 +242,12 @@ function NoteView({ note }: { note: Note }) {
           <Copy size={16} strokeWidth={1.75} aria-hidden="true" />
           Copy markdown
         </Button>
+        {!deleted && !editing && (
+          <Button small onClick={() => setEditing(true)}>
+            <Pencil size={16} strokeWidth={1.75} aria-hidden="true" />
+            Edit
+          </Button>
+        )}
         {href && (
           <a
             href={href}
@@ -251,8 +262,12 @@ function NoteView({ note }: { note: Note }) {
       </div>
 
       <hr className="my-6 h-px border-0 bg-line" />
-      {/* biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized by renderMarkdown (DOMPurify) */}
-      <div className="wn-prose" dangerouslySetInnerHTML={{ __html: html }} />
+      {editing && !deleted ? (
+        <NoteEditor note={note} userId={userId} onClose={() => setEditing(false)} />
+      ) : (
+        // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized by renderMarkdown (DOMPurify)
+        <div className="wn-prose" dangerouslySetInnerHTML={{ __html: html }} />
+      )}
     </article>
   );
 }
@@ -278,5 +293,143 @@ function Fact({
       {icon}
       {children}
     </span>
+  );
+}
+
+function NoteEditor({
+  note,
+  userId,
+  onClose,
+}: {
+  note: Note;
+  userId: string;
+  onClose: () => void;
+}) {
+  const update = useUpdateNote(userId);
+  const [body, setBody] = useState(note.body);
+  const [tagsText, setTagsText] = useState(note.tags.join(", "));
+  const [isTodo, setIsTodo] = useState(note.isTodo);
+  const [isDone, setIsDone] = useState(note.isDone);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const id = useId();
+
+  const parsed = parseTags(tagsText);
+  const bodyErr = bodyError(body);
+  const edit: NoteEdit = { body, tags: parsed.tags, isTodo, isDone };
+  const changed = isChanged(note, edit);
+  const canSave = changed && !parsed.error && !bodyErr && !update.isPending;
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, []);
+
+  useEffect(() => {
+    if (!changed) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [changed]);
+
+  function save() {
+    if (!canSave) return;
+    update.mutate({ note, edit }, { onSuccess: onClose });
+  }
+
+  function cancel() {
+    if (update.isPending) return;
+    if (changed && !window.confirm("Discard your changes to this note?")) return;
+    onClose();
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLFormElement>) {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      save();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      cancel();
+    }
+  }
+
+  return (
+    <form
+      aria-label="Edit note"
+      className="flex flex-col gap-4"
+      onKeyDown={onKeyDown}
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+    >
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={`${id}-body`} className="text-sm font-medium">
+          Note
+        </label>
+        <textarea
+          id={`${id}-body`}
+          ref={textareaRef}
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          spellCheck
+          aria-invalid={bodyErr !== null}
+          aria-describedby={`${id}-body-hint`}
+          placeholder="Write a note. Markdown works."
+          className="box-border min-h-60 w-full resize-y rounded-md border border-line-strong bg-surface px-3 py-2 font-mono text-sm leading-[1.55] text-fg [field-sizing:content] placeholder:text-faint hover:border-ink-400 focus-visible:border-fg aria-[invalid=true]:border-danger"
+        />
+        <p
+          id={`${id}-body-hint`}
+          className={cn("m-0 text-sm", bodyErr ? "text-danger" : "text-muted")}
+        >
+          {bodyErr ?? "Markdown. Ctrl+Enter saves, Escape cancels."}
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={`${id}-tags`} className="text-sm font-medium">
+          Tags
+        </label>
+        <TextInput
+          id={`${id}-tags`}
+          small
+          value={tagsText}
+          onChange={(e) => setTagsText(e.target.value)}
+          placeholder="work, read-later"
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={parsed.error !== null}
+          aria-describedby={`${id}-tags-hint`}
+        />
+        <p
+          id={`${id}-tags-hint`}
+          className={cn("m-0 text-sm", parsed.error ? "text-danger" : "text-muted")}
+        >
+          {parsed.error ?? "Separate tags with commas or spaces."}
+        </p>
+      </div>
+
+      <div className="flex flex-wrap gap-x-6">
+        <Checkbox checked={isTodo} onChange={setIsTodo}>
+          To-do
+        </Checkbox>
+        {isTodo && (
+          <Checkbox checked={isDone} onChange={setIsDone}>
+            Done
+          </Checkbox>
+        )}
+      </div>
+
+      <div className="flex gap-2">
+        <Button type="submit" variant="primary" small disabled={!canSave}>
+          {update.isPending ? "Saving..." : "Save"}
+        </Button>
+        <Button small onClick={cancel} disabled={update.isPending}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }

@@ -647,7 +647,7 @@ Same container as All notes (only one sheet open at a time). Title "Settings". S
 
 - Segmented control "Theme": System / Light / Dark.
 
-**Footer** (`text-sm muted`): "Website Notes 0.1.0" and a link "Open Notes Reader" (`ExternalLink` 16) to `<serverUrl>/reader` or the configured reader URL.
+**Footer** (`text-sm muted`): "Website Notes 0.2.0" and a link "Open Notes Reader" (`ExternalLink` 16) to `<serverUrl>/reader` or the configured reader URL.
 
 ---
 

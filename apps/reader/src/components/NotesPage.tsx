@@ -173,6 +173,7 @@ export function NotesPage({
           }
         >
           <NoteDetail
+            userId={userId}
             noteId={noteId}
             query={note}
             onBack={() => selectNote(null, { replace: true })}

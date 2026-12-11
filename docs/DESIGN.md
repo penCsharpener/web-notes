@@ -827,7 +827,7 @@ Unit tests (`anchoring.test.ts`, happy-dom) must cover:
 {
   manifest_version: 3,
   name: "Website Notes",
-  version: pkg.version,                     // "0.1.0"
+  version: pkg.version,                     // "0.2.0"
   description: "Sticky markdown notes on any web page, synced to your own server.",
   minimum_chrome_version: "120",
   icons: { 16: "icons/icon-16.png", 32: "icons/icon-32.png", 48: "icons/icon-48.png", 128: "icons/icon-128.png" },
@@ -1094,7 +1094,7 @@ The algorithm is in section 7.
 - **Headers on every call except health:**
   - `X-User-Id: <uuid>` (required)
   - `X-Device-Id: <uuid>`
-  - `X-Client-Version: 0.1.0`
+  - `X-Client-Version: 0.2.0`
   - `Content-Type: application/json`
 - **Timeout:** 15 s (`AbortSignal.timeout(15000)`).
 - **Errors** are RFC 7807 problem details:
@@ -1355,7 +1355,7 @@ A missing or unparsable header gives a 400 problem response (FastEndpoints bindi
 
 | Method and route      | Request                                                                 | Response                                                                                              | Notes                                                        |
 | --------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `GET /api/health`     | none                                                                    | 200 `{status:"ok", db:"ok", version:"0.1.0", serverTime}`; 503 `{status:"degraded", db:"error", ...}` | `SELECT 1` with a 2 s timeout. No header.                    |
+| `GET /api/health`     | none                                                                    | 200 `{status:"ok", db:"ok", version:"0.2.0", serverTime}`; 503 `{status:"degraded", db:"error", ...}` | `SELECT 1` with a 2 s timeout. No header.                    |
 | `GET /api/me`         | header                                                                  | 200 `{userId, createdAt, lastSeenAt, noteCount, deletedCount, maxSeq}`; 404 problem                   | Used by the reader gate and the extension's test connection. |
 | `POST /api/sync/push` | `PushRequest {UserId, DeviceId, Notes: NoteDto[]}`                      | `PushResponse {Results: PushResult[], ServerTime}`                                                    | Section 7.                                                   |
 | `GET /api/sync/pull`  | `PullRequest {UserId, Since, Limit=500}`                                | `PullResponse {Notes, NextCursor, HasMore, ServerTime}`; 410                                          | `limit+1` trick for `hasMore`.                               |
@@ -1751,7 +1751,7 @@ Apply the result with `document.execCommand("insertText")` over the affected ran
    - Helper text: "Use this ID in other browsers and in the reader. There is no recovery: keep it safe."
    - "Use a different ID..." expands into: a GUID input, a "Generate new ID" button, radio options "Merge my local notes into this ID" (default) and "Discard local notes on this device", and a confirm button. This calls `account.switch`.
 2. **Sync:**
-   - Server URL input (placeholder `http://notes.vpn:5080`, validated as http(s)) with a "Test connection" button. The result line reads "Connected - 23 ms - server 0.1.0 - ID known" (or "ID new on server"), or a red error.
+   - Server URL input (placeholder `http://notes.vpn:5080`, validated as http(s)) with a "Test connection" button. The result line reads "Connected - 23 ms - server 0.2.0 - ID known" (or "ID new on server"), or a red error.
    - Toggle "Sync enabled".
    - Interval select: 1 / 5 / 15 / 30 / 60 minutes.
    - "Sync now" button.
