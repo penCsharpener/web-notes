@@ -1,0 +1,282 @@
+import {
+  deriveTitle,
+  formatDate,
+  formatDateTime,
+  formatRelativeTime,
+  isExpired,
+  type MatchMode,
+  type Note,
+  renderMarkdown,
+} from "@wn/shared";
+import {
+  Bell,
+  BellRing,
+  ChevronLeft,
+  Copy,
+  ExternalLink,
+  Hourglass,
+  SquareCheck,
+  Tag,
+  TextQuote,
+  Trash2,
+} from "lucide-react";
+import { useMemo } from "react";
+import { ApiError } from "../api/client";
+import type { useNote } from "../api/hooks";
+import { cn } from "../lib/cn";
+import { keyLabel } from "./NoteCard";
+import { useToast } from "./toast";
+import { Button, IconButton } from "./ui";
+
+const MODE_LABEL: Record<MatchMode, string> = {
+  exact: "Exact URL",
+  ignoreQuery: "Ignore query",
+  pathPrefix: "Path prefix",
+  domain: "Whole domain",
+  wildcard: "Wildcard",
+};
+
+const HEADING_LINE = /^\s{0,3}#{1,6}\s+\S/;
+
+/** If the body starts with a heading, that heading is the title and is not repeated in the body. */
+export function bodyWithoutTitleHeading(body: string): string {
+  const lines = body.split(/\r?\n/);
+  const i = lines.findIndex((l) => l.trim() !== "");
+  if (i >= 0 && HEADING_LINE.test(lines[i] ?? "")) return lines.slice(i + 1).join("\n");
+  return body;
+}
+
+function safeHref(url: string): string | null {
+  try {
+    const u = new URL(url);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+type NoteQuery = ReturnType<typeof useNote>;
+
+export function NoteDetail({
+  noteId,
+  query,
+  onBack,
+}: {
+  noteId: string | null;
+  query: NoteQuery;
+  onBack: () => void;
+}) {
+  if (!noteId) {
+    return (
+      <div className="grid h-full place-items-center p-6 text-center text-muted">
+        Select a note to read it.
+      </div>
+    );
+  }
+  const note = query.data;
+  return (
+    <div>
+      <div className="px-3 pt-2 min-[720px]:hidden">
+        <Button variant="ghost" small onClick={onBack} className="-ml-1">
+          <ChevronLeft size={16} strokeWidth={1.75} aria-hidden="true" />
+          Notes
+        </Button>
+      </div>
+      {note ? (
+        <NoteView note={note} />
+      ) : query.isError ? (
+        <div className="px-10 py-12 max-[719px]:px-5">
+          <p className="m-0 font-semibold">
+            {query.error instanceof ApiError && query.error.status === 404
+              ? "This note no longer exists"
+              : "Could not load this note"}
+          </p>
+          <p className="mt-1 mb-3 text-sm text-muted">Check your connection and try again.</p>
+          <Button onClick={() => query.refetch()}>Try again</Button>
+        </div>
+      ) : (
+        <div className="px-10 py-8 max-[719px]:px-5" aria-hidden="true">
+          <div className="mb-3 h-8 w-2/3 rounded-sm bg-surface-2" />
+          <div className="mb-2 h-4 w-1/2 rounded-sm bg-surface-2" />
+          <div className="h-4 w-1/3 rounded-sm bg-surface-2" />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function NoteView({ note }: { note: Note }) {
+  const toast = useToast();
+  const title = deriveTitle(note);
+  const html = useMemo(() => renderMarkdown(bodyWithoutTitleHeading(note.body)), [note.body]);
+  const href = safeHref(note.url);
+  const key = keyLabel(note);
+  const deleted = note.deletedAt !== null;
+  const now = Date.now();
+  const remindDue = note.remindAt !== null && Date.parse(note.remindAt) <= now && !note.isDone;
+  const expired = isExpired(note.expiresAt, now);
+
+  async function copy(text: string, what: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(`${what} copied`);
+    } catch {
+      toast(`Could not copy the ${what.toLowerCase()}`);
+    }
+  }
+
+  return (
+    <article
+      aria-label="Note"
+      className="max-w-[72ch] px-10 pt-8 pb-16 max-[1099px]:px-7 max-[1099px]:pt-6 max-[719px]:px-5"
+    >
+      <h1
+        className={cn(
+          "m-0 mb-3 text-display font-semibold [overflow-wrap:anywhere]",
+          deleted && "line-through decoration-1",
+        )}
+      >
+        {title}
+      </h1>
+
+      <div className="flex flex-col gap-1 text-sm">
+        <div>
+          {href ? (
+            <a
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-medium text-accent-fg hover:underline hover:underline-offset-2"
+            >
+              {note.domain === "*" ? "Any site" : note.domain}
+              <ExternalLink size={16} strokeWidth={1.75} aria-hidden="true" />
+            </a>
+          ) : (
+            <span className="font-medium">{note.domain}</span>
+          )}{" "}
+          <span className="text-muted">· {MODE_LABEL[note.matchMode]}</span>
+        </div>
+        <div className="flex items-center gap-1 text-muted [overflow-wrap:anywhere]">
+          <span className={cn(key.mono && "font-mono")}>{key.text}</span>
+          <IconButton
+            small
+            aria-label="Copy address"
+            onClick={() => copy(note.matchKey, "Address")}
+          >
+            <Copy size={16} strokeWidth={1.75} />
+          </IconButton>
+        </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-sm text-muted tabular-nums">
+        <span title={formatDateTime(note.createdAt)}>Created {formatDateTime(note.createdAt)}</span>
+        <span title={formatDateTime(note.updatedAt)}>
+          Edited {formatRelativeTime(note.updatedAt)}
+        </span>
+        {deleted && note.deletedAt && (
+          <Fact tone="danger" icon={<Trash2 size={16} strokeWidth={1.75} />}>
+            Deleted {formatDate(note.deletedAt)}
+          </Fact>
+        )}
+        {note.isTodo && (
+          <Fact
+            tone={note.isDone ? "success" : "fg"}
+            icon={<SquareCheck size={16} strokeWidth={1.75} />}
+          >
+            {note.isDone ? "To-do, done" : "To-do"}
+          </Fact>
+        )}
+        {note.remindAt && (
+          <Fact
+            tone={remindDue ? "danger" : "muted"}
+            icon={
+              remindDue ? (
+                <BellRing size={16} strokeWidth={1.75} />
+              ) : (
+                <Bell size={16} strokeWidth={1.75} />
+              )
+            }
+          >
+            Reminder {formatDateTime(note.remindAt)}
+          </Fact>
+        )}
+        {note.expiresAt && (
+          <Fact
+            tone={expired ? "danger" : "muted"}
+            icon={<Hourglass size={16} strokeWidth={1.75} />}
+          >
+            {expired ? "Expired" : "Expires"} {formatDate(note.expiresAt)}
+          </Fact>
+        )}
+        <span>Version {note.version}</span>
+      </div>
+
+      {note.tags.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <Tag size={16} strokeWidth={1.75} className="text-muted" aria-label="Tags" />
+          {note.tags.map((t) => (
+            <span key={t} className="rounded-full bg-surface-2 px-2.5 text-sm text-muted">
+              {t}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {note.anchor && (
+        <blockquote className="mx-0 mt-5 mb-0 rounded-sm border-l-[3px] border-note-400 bg-accent-soft px-3 py-2 text-sm italic">
+          <span className="mb-0.5 flex items-center gap-1.5 text-muted not-italic">
+            <TextQuote size={16} strokeWidth={1.75} aria-hidden="true" />
+            Text anchor
+          </span>
+          {note.anchor.quote.exact}
+        </blockquote>
+      )}
+
+      <div className="mt-4 flex gap-2">
+        <Button small onClick={() => copy(note.body, "Markdown")}>
+          <Copy size={16} strokeWidth={1.75} aria-hidden="true" />
+          Copy markdown
+        </Button>
+        {href && (
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-[30px] items-center gap-1.5 rounded-md border border-line-strong bg-surface-2 px-2.5 text-sm font-medium transition-colors duration-(--duration-fast) hover:bg-surface-hover"
+          >
+            <ExternalLink size={16} strokeWidth={1.75} aria-hidden="true" />
+            Open page
+          </a>
+        )}
+      </div>
+
+      <hr className="my-6 h-px border-0 bg-line" />
+      {/* biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized by renderMarkdown (DOMPurify) */}
+      <div className="wn-prose" dangerouslySetInnerHTML={{ __html: html }} />
+    </article>
+  );
+}
+
+function Fact({
+  icon,
+  tone,
+  children,
+}: {
+  icon: React.ReactNode;
+  tone: "fg" | "muted" | "danger" | "success";
+  children: React.ReactNode;
+}) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5",
+        tone === "fg" && "text-fg",
+        tone === "danger" && "text-danger",
+        tone === "success" && "text-success",
+      )}
+    >
+      {icon}
+      {children}
+    </span>
+  );
+}

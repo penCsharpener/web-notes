@@ -1,0 +1,120 @@
+@import "tailwindcss";
+@import "@wn/shared/styles/tokens.css";
+@import "@wn/shared/styles/markdown.css";
+@import "../ui/ui.css";
+@source "../";
+
+body {
+  margin: 0;
+  background: var(--wn-canvas);
+  color: var(--wn-fg);
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 21px;
+}
+.wn-page {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 32px 16px 64px;
+}
+.wn-page h1 {
+  font-size: 20px;
+  line-height: 28px;
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+.wn-page-card {
+  background: var(--wn-surface);
+  border-radius: 14px;
+  box-shadow: var(--wn-shadow-pop);
+  margin-top: 16px;
+}
+.wn-banner {
+  background: var(--wn-accent-soft);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-top: 16px;
+}
+.wn-set {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.wn-set-grp {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.wn-set-grp + .wn-set-grp {
+  border-top: 1px solid var(--wn-line);
+  padding-top: 20px;
+}
+.wn-set-grp h4 {
+  margin: 0 0 2px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.wn-inrow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.wn-grp-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.wn-pre {
+  max-height: 6lh;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 8px;
+  background: var(--wn-surface-2);
+  border-radius: 6px;
+  white-space: pre-wrap;
+}
+.wn-hidden-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.wn-hidden-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.wn-danger-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--wn-danger);
+  border-radius: 8px;
+}
+.wn-shortcuts {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+.wn-shortcuts div {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: 12px;
+  align-items: baseline;
+}
+.wn-shortcuts dt,
+.wn-shortcuts dd {
+  margin: 0;
+}
+.wn-toast {
+  position: fixed;
+  bottom: 24px;
+  left: 24px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #171a20;
+  color: #fff;
+  font-size: 13px;
+}

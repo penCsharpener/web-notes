@@ -1,0 +1,19 @@
+{
+  "name": "website-notes",
+  "private": true,
+  "packageManager": "bun@1.4.4",
+  "workspaces": [
+    "packages/shared",
+    "apps/*"
+  ],
+  "scripts": {
+    "check": "biome check .",
+    "format": "biome format --write .",
+    "typecheck": "bun run --filter '*' typecheck",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "typescript": "7.0.2"
+  }
+}

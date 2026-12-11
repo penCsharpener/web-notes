@@ -1,0 +1,10 @@
+CREATE UNIQUE INDEX ux_notes_user_seq     ON notes (user_id, seq);
+CREATE INDEX ix_notes_user_domain         ON notes (user_id, domain);
+CREATE INDEX ix_notes_user_updated        ON notes (user_id, updated_at DESC);
+CREATE INDEX ix_notes_search              ON notes USING gin (search);
+CREATE INDEX ix_notes_body_trgm           ON notes USING gin (body gin_trgm_ops);
+CREATE INDEX ix_notes_key_trgm            ON notes USING gin (match_key gin_trgm_ops);
+CREATE INDEX ix_notes_url_trgm            ON notes USING gin (url gin_trgm_ops);
+CREATE INDEX ix_notes_tags                ON notes USING gin (tags);
+CREATE INDEX ix_notes_expiry              ON notes (expires_at) WHERE deleted_at IS NULL AND expires_at IS NOT NULL;
+CREATE INDEX ix_notes_tombstones          ON notes (deleted_at) WHERE deleted_at IS NOT NULL;

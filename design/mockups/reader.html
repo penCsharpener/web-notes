@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Website Notes: Notes Reader mockup</title>
+<!-- The app self-hosts Instrument Sans via @fontsource. The mockup tries Google Fonts and falls back to the system stack offline. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
+<style>
+html { background: #dfe2e7; }
+body { margin: 0; padding: 32px 24px 64px; font: 15px/23px "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #171a20; -webkit-font-smoothing: antialiased; }
+.doc { max-width: 1440px; margin: 0 auto; }
+.doc > h1 { font-size: 26px; line-height: 32px; letter-spacing: -0.02em; margin: 0 0 4px; }
+.doc > p { margin: 0 0 24px; color: #4a505b; max-width: 70ch; }
+.doc > h2 { font-size: 18px; line-height: 24px; margin: 40px 0 12px; }
+.frame { border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px rgb(15 17 21 / .12), 0 10px 30px -10px rgb(15 17 21 / .3); }
+
+/* ---------- Tokens ---------- */
+.app {
+  --canvas:#f4f5f7; --surface:#ffffff; --surface-2:#f4f5f7; --surface-hover:#e9ebef; --line:#e3e6eb; --line-strong:#c9ced6;
+  --fg:#171a20; --muted:#646b78; --faint:#8a919e; --accent:#ffd43b; --accent-hover:#f2c200; --accent-pressed:#d9a900; --on-accent:#2a2100;
+  --accent-fg:#7a5600; --accent-soft:#fff6cc; --focus:#171a20; --danger:#c4321f; --success:#1e7b4f;
+  --shadow-pop: 0 0 0 1px rgb(15 17 21 / .08), 0 8px 20px -8px rgb(15 17 21 / .28);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", "Segoe UI Mono", Menlo, Consolas, monospace;
+  background: var(--canvas); color: var(--fg); color-scheme: light;
+}
+.app[data-theme="dark"] {
+  --canvas:#0f1115; --surface:#171a20; --surface-2:#1e2128; --surface-hover:#272b33; --line:#2a2e37; --line-strong:#3a3f4a;
+  --fg:#eef0f3; --muted:#a2a9b5; --faint:#7a818d; --accent-hover:#ffdf66; --accent-pressed:#f2c200;
+  --accent-fg:#ffd43b; --accent-soft:rgb(255 212 59 / .12); --focus:#ffd43b; --danger:#ff8a75; --success:#5fd49a;
+  --shadow-pop: 0 0 0 1px rgb(255 255 255 / .08), 0 8px 20px -8px rgb(0 0 0 / .6);
+  color-scheme: dark;
+}
+.ico { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.ico.s16 { width: 16px; height: 16px; }
+.sm { font-size: 13px; line-height: 18px; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); font-size: 13px; }
+.tnum { font-variant-numeric: tabular-nums; }
+
+/* ---------- Controls ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid transparent; font: 500 15px/1 inherit; font-family: inherit; color: var(--fg); background: transparent; cursor: pointer; white-space: nowrap; transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out); }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { background: var(--accent-hover); }
+.btn.primary:active { background: var(--accent-pressed); }
+.btn.ghost:hover { background: var(--surface-2); }
+.btn.sm { height: 30px; padding: 0 10px; font-size: 13px; }
+.btn:focus-visible, .ibtn:focus-visible, .input:focus-visible, select:focus-visible, .row:focus-visible, .seg button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ibtn { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 6px; border: 0; background: transparent; color: var(--muted); cursor: pointer; transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out); }
+.ibtn:hover { background: var(--surface-2); color: var(--fg); }
+.input, .app select { box-sizing: border-box; height: 36px; width: 100%; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--fg); font: inherit; font-size: 15px; }
+.app select { appearance: none; padding-right: 32px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238a919e' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; }
+.input.sm, select.sm { height: 32px; font-size: 13px; }
+.input.mono { font-family: var(--mono); font-size: 13px; }
+.input:hover, .app select:hover { border-color: #8a919e; }
+.input.err { border-color: var(--danger); }
+.with-icon { position: relative; }
+.with-icon > .ico { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.with-icon > .input { padding-left: 36px; }
+.seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line); }
+.seg button { height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: 500 13px/1 inherit; font-family: inherit; cursor: pointer; flex: 1; display: inline-grid; place-items: center; transition: background-color 180ms var(--ease-out), color 140ms var(--ease-out); }
+.seg button[aria-checked="true"] { background: var(--surface); color: var(--fg); box-shadow: var(--shadow-pop); }
+.cb { display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 18px; cursor: pointer; min-height: 28px; }
+.cb i { width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--line-strong); background: var(--surface); display: grid; place-items: center; box-sizing: border-box; flex: none; }
+.cb i.on { background: #ffd43b; border-color: #d9a900; color: #2a2100; }
+.cb i .ico { width: 12px; height: 12px; stroke-width: 2.5; }
+.cb .n { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* ---------- Top bar ---------- */
+.top { height: 56px; display: flex; align-items: center; gap: 24px; padding: 0 16px 0 20px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
+.brand .mark { width: 28px; height: 28px; border-radius: 6px; background: #ffd43b; color: #2a2100; display: grid; place-items: center; box-shadow: inset 0 0 0 1px rgb(42 33 0 / .18); }
+.top .search { flex: 1; max-width: 480px; }
+.top .right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.top .seg button { width: 32px; padding: 0; }
+.idbtn { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); font: inherit; cursor: pointer; }
+.idbtn .mono { color: var(--muted); }
+.kbd { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 13px; color: var(--faint); border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; line-height: 20px; }
+
+/* ---------- GUID screen ---------- */
+.entry { min-height: 720px; display: flex; flex-direction: column; }
+.entry main { flex: 1; display: flex; justify-content: center; padding: 18vh 20px 48px; }
+.entry form { width: 100%; max-width: 440px; display: flex; flex-direction: column; }
+.entry h1 { font-size: 26px; line-height: 32px; letter-spacing: -0.02em; font-weight: 600; margin: 0 0 8px; }
+.entry p { margin: 0 0 24px; color: var(--muted); max-width: 52ch; }
+.entry label.l { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.entry .input { height: 44px; }
+.entry .errline { display: flex; gap: 6px; align-items: center; color: var(--danger); font-size: 13px; line-height: 18px; margin-top: 6px; }
+.entry .btn.primary { height: 44px; margin-top: 16px; }
+.entry .note { margin-top: 12px; font-size: 13px; line-height: 18px; color: var(--muted); text-align: center; }
+
+/* ---------- Workspace ---------- */
+.ws { height: 860px; display: flex; flex-direction: column; }
+.cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 264px 380px minmax(0, 1fr); }
+.side { background: var(--canvas); border-right: 1px solid var(--line); overflow: auto; padding: 20px 16px; display: flex; flex-direction: column; gap: 20px; }
+.side h3 { font-size: 13px; line-height: 18px; font-weight: 600; margin: 0 0 8px; }
+.side .more { font-size: 13px; color: var(--accent-fg); background: none; border: 0; padding: 4px 0; cursor: pointer; font-family: inherit; }
+.dates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.dates label { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+.list { background: var(--surface); border-right: 1px solid var(--line); overflow: auto; }
+.lhead { height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--surface); z-index: 2; }
+.lhead b { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.lhead select { width: auto; }
+.ghead { position: sticky; top: 48px; height: 32px; display: flex; align-items: center; padding: 0 16px; font-size: 13px; font-weight: 600; color: var(--muted); background: var(--surface); border-bottom: 1px solid var(--line); z-index: 1; }
+.ghead span { font-weight: 400; margin-left: 6px; }
+.row { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 10px 16px; border-bottom: 1px solid var(--line); color: inherit; font: inherit; cursor: pointer; position: relative; transition: background-color 140ms var(--ease-out); }
+.row:hover { background: var(--surface-2); }
+.row.sel { background: var(--accent-soft); }
+.row.sel::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: #ffd43b; }
+.r1, .r3 { display: flex; gap: 8px; align-items: center; }
+.r1 b { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r2 { font-size: 13px; line-height: 18px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 2px 0; }
+.r3 .key { flex: 1; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r3 .icons { display: flex; gap: 6px; color: var(--muted); }
+.due { color: var(--danger) !important; }
+.pane { background: var(--surface); overflow: auto; }
+.read { max-width: 72ch; padding: 32px 40px 64px; }
+.read h1 { font-size: 26px; line-height: 32px; letter-spacing: -0.02em; font-weight: 600; margin: 0 0 12px; }
+.meta { display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 18px; }
+.meta a { color: var(--accent-fg); text-decoration: none; display: inline-flex; gap: 4px; align-items: center; font-weight: 500; }
+.meta a:hover { text-decoration: underline; text-underline-offset: 2px; }
+.keyline { display: flex; align-items: center; gap: 4px; color: var(--muted); overflow-wrap: anywhere; }
+.keyline .ibtn { width: 28px; height: 28px; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; font-size: 13px; line-height: 18px; color: var(--muted); }
+.facts span { display: inline-flex; align-items: center; gap: 6px; }
+.facts .fg { color: var(--fg); }
+.quote { border-left: 3px solid #ffd43b; background: var(--accent-soft); border-radius: 6px; padding: 8px 12px; font-size: 13px; line-height: 18px; font-style: italic; margin-top: 20px; }
+.rule { height: 1px; background: var(--line); margin: 24px 0; }
+.md h2 { font-size: 18px; line-height: 24px; font-weight: 600; margin: 24px 0 8px; }
+.md p { margin: 0 0 12px; }
+.md ul { margin: 0 0 12px; padding-left: 20px; }
+.md ul.task { list-style: none; padding-left: 0; }
+.md ul.task li { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 4px; }
+.md ul.task i { margin-top: 3px; }
+.md code { font-family: var(--mono); font-size: .9em; background: var(--surface-2); padding: 1px 4px; border-radius: 4px; }
+.md pre { background: var(--surface-2); padding: 12px; border-radius: 8px; overflow-x: auto; font-family: var(--mono); font-size: 13px; line-height: 20px; margin: 0 0 12px; }
+.md blockquote { margin: 0 0 12px; padding-left: 12px; border-left: 3px solid var(--line-strong); color: var(--muted); }
+.md a { color: var(--accent-fg); text-underline-offset: 2px; }
+.md .done { color: var(--muted); text-decoration: line-through; }
+.mobilebar { display: none; }
+
+@media (prefers-reduced-motion: reduce) { * { transition-duration: 1ms !important; } }
+
+@media (max-width: 1099px) {
+  .cols { grid-template-columns: 340px minmax(0, 1fr); }
+  .side { display: none; }
+  .mobilebar { display: flex; }
+  .read { padding: 24px 28px 48px; }
+}
+@media (max-width: 719px) {
+  body { padding: 20px 12px 48px; }
+  .cols { grid-template-columns: 1fr; }
+  .pane { display: none; }
+  .list { border-right: 0; }
+  .top { gap: 12px; padding: 0 8px 0 12px; }
+  .top .search, .top .seg, .idbtn .mono { display: none; }
+  .brand span.t { font-size: 16px; }
+  .entry main { padding-top: 10vh; }
+}
+.mobilebar { height: 48px; align-items: center; gap: 8px; padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-note" viewBox="0 0 24 24"><path d="M21 9a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2z"/><path d="M15 3v5a1 1 0 0 0 1 1h5"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></symbol>
+    <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></symbol>
+    <symbol id="i-todo" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-unlink" viewBox="0 0 24 24"><path d="m18.84 12.25 1.72-1.71h-.02a5 5 0 0 0-.12-7.07 5 5 0 0 0-6.95 0l-1.72 1.71"/><path d="m5.17 11.75-1.71 1.71a5 5 0 0 0 .12 7.07 5 5 0 0 0 6.95 0l1.71-1.71"/><path d="M8 2v3"/><path d="M2 8h3"/><path d="M16 19v3"/><path d="M19 16h3"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+    <symbol id="i-ext" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  </defs>
+</svg>
+
+<main class="doc">
+  <h1>Website Notes: Notes Reader</h1>
+  <p>Static mockup of the reader web app. The workspace opens directly after the sync ID is known. Use the theme control in the workspace top bar to switch between light and dark. Specs live in docs/UI.md, section 6.</p>
+
+  <h2>Workspace</h2>
+  <div class="frame">
+    <div class="app ws" id="ws" data-theme="light">
+      <header class="top">
+        <div class="brand"><span class="mark"><svg class="ico"><use href="#i-note"/></svg></span><span class="t">Website Notes</span></div>
+        <div class="search with-icon"><svg class="ico s16"><use href="#i-search"/></svg><input class="input" placeholder="Search all notes" aria-label="Search all notes" value="retries"><span class="kbd">/</span></div>
+        <div class="right">
+          <div class="seg" role="radiogroup" aria-label="Theme" id="theme">
+            <button role="radio" aria-checked="false" aria-label="System theme" data-t="light"><svg class="ico s16"><use href="#i-monitor"/></svg></button>
+            <button role="radio" aria-checked="true" aria-label="Light theme" data-t="light"><svg class="ico s16"><use href="#i-sun"/></svg></button>
+            <button role="radio" aria-checked="false" aria-label="Dark theme" data-t="dark"><svg class="ico s16"><use href="#i-moon"/></svg></button>
+          </div>
+          <button class="idbtn" aria-haspopup="menu" aria-label="Sync ID menu"><svg class="ico s16"><use href="#i-key"/></svg><span class="mono">3f2b9c1e</span><svg class="ico s16 muted"><use href="#i-chev"/></svg></button>
+        </div>
+      </header>
+      <div class="mobilebar"><button class="btn ghost sm"><svg class="ico s16"><use href="#i-sliders"/></svg>Filters (2)</button><span class="sm muted">Active notes, to-do</span></div>
+      <div class="cols">
+        <aside class="side" aria-label="Filters">
+          <section>
+            <h3>Domain</h3>
+            <input class="input sm" placeholder="Filter domains" aria-label="Filter domains" style="margin-bottom:6px">
+            <label class="cb"><i class="on"><svg class="ico"><use href="#i-check"/></svg></i>docs.fetchline.dev<span class="n">14</span></label>
+            <label class="cb"><i></i>github.com<span class="n">31</span></label>
+            <label class="cb"><i></i>console.cloudhost.io<span class="n">9</span></label>
+            <label class="cb"><i></i>en.wikipedia.org<span class="n">7</span></label>
+            <label class="cb"><i></i>news.ycombinator.com<span class="n">4</span></label>
+            <button class="more">Show all 23</button>
+          </section>
+          <section>
+            <h3>Address contains</h3>
+            <input class="input sm mono" placeholder="/docs/retries" aria-label="Address contains">
+          </section>
+          <section>
+            <h3>Status</h3>
+            <label class="cb"><i class="on"><svg class="ico"><use href="#i-check"/></svg></i>To-do</label>
+            <label class="cb"><i></i>Has reminder</label>
+          </section>
+          <section>
+            <h3>Expiry</h3>
+            <div class="seg" role="radiogroup" aria-label="Expiry" style="display:flex"><button role="radio" aria-checked="true">Active</button><button role="radio" aria-checked="false">Expired</button><button role="radio" aria-checked="false">All</button></div>
+          </section>
+          <section>
+            <h3>Updated</h3>
+            <div class="dates"><label>From<input class="input sm tnum" value="11/01/2026"></label><label>To<input class="input sm tnum" placeholder="Today"></label></div>
+            <select class="sm" aria-label="Updated range"><option>Custom</option><option>Any time</option><option>Today</option><option>Last 7 days</option><option>Last 30 days</option></select>
+          </section>
+          <button class="btn ghost sm" style="align-self:flex-start; padding-left:0">Reset filters</button>
+        </aside>
+
+        <section class="list" aria-label="Notes">
+          <div class="lhead"><b class="tnum">6 notes</b><select class="sm" aria-label="Sort"><option>Recently updated</option><option>Recently created</option><option>Domain A to Z</option><option>Reminder soonest</option></select></div>
+          <div class="ghead">Today<span class="tnum">2</span></div>
+          <button class="row sel"><div class="r1"><b>Retry rollout</b><span class="sm muted tnum">5m</span></div><div class="r2">Default client keeps 3 attempts. Billing client: set maxAttempts</div><div class="r3"><span class="key mono">docs.fetchline.dev/guides/retries</span><span class="icons"><svg class="ico s16" aria-label="To-do"><use href="#i-todo"/></svg><svg class="ico s16" aria-label="Reminder"><use href="#i-bell"/></svg><svg class="ico s16" aria-label="Expires soon"><use href="#i-hourglass"/></svg></span></div></button>
+          <button class="row"><div class="r1"><b>Timeout defaults are too low</b><span class="sm muted tnum">1h</span></div><div class="r2">10s connect timeout breaks our upload path on slow links.</div><div class="r3"><span class="key mono">docs.fetchline.dev/guides/timeouts</span><span class="icons"><svg class="ico s16"><use href="#i-todo"/></svg><svg class="ico s16 due" aria-label="Reminder due"><use href="#i-bell"/></svg></span></div></button>
+          <div class="ghead">This week<span class="tnum">2</span></div>
+          <button class="row"><div class="r1"><b>Check before the release</b><span class="sm muted tnum">Mon</span></div><div class="r2">Our gateway already retries twice. Set maxAttempts: 1 on the</div><div class="r3"><span class="key mono">docs.fetchline.dev/guides/retries</span><span class="icons"><svg class="ico s16"><use href="#i-todo"/></svg></span></div></button>
+          <button class="row"><div class="r1"><b>Streaming retries changed in 3.2</b><span class="sm muted tnum">Tue</span></div><div class="r2">Streaming now retries until the first byte arrives.</div><div class="r3"><span class="key mono">docs.fetchline.dev/guides/streaming</span><span class="icons"><svg class="ico s16"><use href="#i-todo"/></svg><svg class="ico s16" aria-label="Text not found"><use href="#i-unlink"/></svg></span></div></button>
+          <div class="ghead">Earlier<span class="tnum">2</span></div>
+          <button class="row"><div class="r1"><b>API keys rotate every 90 days</b><span class="sm muted tnum">3 Dec</span></div><div class="r2">Calendar entry exists, owner is the platform team.</div><div class="r3"><span class="key">docs.fetchline.dev, whole domain</span><span class="icons"><svg class="ico s16"><use href="#i-todo"/></svg></span></div></button>
+          <button class="row"><div class="r1"><b>Migration guide gaps</b><span class="sm muted tnum">24 Nov</span></div><div class="r2">The section on interceptors skips error mapping entirely.</div><div class="r3"><span class="key mono">docs.fetchline.dev/migrate/*</span><span class="icons"><svg class="ico s16"><use href="#i-todo"/></svg></span></div></button>
+        </section>
+
+        <article class="pane" aria-label="Note">
+          <div class="read">
+            <h1>Retry rollout</h1>
+            <div class="meta">
+              <div><a href="#">docs.fetchline.dev<svg class="ico s16"><use href="#i-ext"/></svg></a> <span class="muted">· Ignore query</span></div>
+              <div class="keyline"><span class="mono">https://docs.fetchline.dev/guides/retries</span><button class="ibtn" aria-label="Copy address"><svg class="ico s16"><use href="#i-copy"/></svg></button></div>
+            </div>
+            <div class="facts tnum">
+              <span>Created 2 Dec 2026, 14:05</span>
+              <span>Edited 5 min ago</span>
+              <span class="fg"><svg class="ico s16"><use href="#i-todo"/></svg>To-do</span>
+              <span><svg class="ico s16"><use href="#i-bell"/></svg>Reminder 14 Dec, 09:00</span>
+              <span><svg class="ico s16"><use href="#i-hourglass"/></svg>Expires 11 Jan 2027</span>
+            </div>
+            <div class="rule"></div>
+            <div class="md">
+              <ul class="task">
+                <li class="done"><span class="cb"><i class="on"><svg class="ico"><use href="#i-check"/></svg></i></span><span>Default client keeps 3 attempts</span></li>
+                <li><span class="cb"><i></i></span><span>Billing client: set <code>maxAttempts: 1</code></span></li>
+                <li><span class="cb"><i></i></span><span>Ask infra about the <strong>gateway retries</strong></span></li>
+              </ul>
+              <p>See the <a href="#">incident notes</a> from last quarter. The double charge happened because both layers retried a POST that had already succeeded.</p>
+              <h2>Proposed config</h2>
+              <pre>const billing = fetchline({
+  retry: { maxAttempts: 1 },
+  timeout: { connect: 5_000 },
+});</pre>
+              <blockquote>Requests with a body are never retried unless you mark them idempotent.</blockquote>
+              <p>Once infra confirms, roll the change out behind the existing feature flag and watch the error budget for a week.</p>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </div>
+
+  <h2>Sync ID entry (first visit), dark theme, with a validation error</h2>
+  <div class="frame">
+    <div class="app entry" data-theme="dark">
+      <header class="top"><div class="brand"><span class="mark"><svg class="ico"><use href="#i-note"/></svg></span><span class="t">Website Notes</span></div></header>
+      <main>
+        <form onsubmit="return false">
+          <h1>Open your notes</h1>
+          <p>Paste the sync ID from the extension. You find it under Settings, Sync ID.</p>
+          <label class="l" for="gid">Sync ID</label>
+          <input id="gid" class="input mono err" value="3f2b9c1e-7a4d-4e21-9b8f" placeholder="00000000-0000-0000-0000-000000000000" autocomplete="off" spellcheck="false" aria-invalid="true" aria-describedby="gid-err">
+          <div class="errline" id="gid-err"><svg class="ico s16"><use href="#i-alert"/></svg>That is not a valid ID. It looks like 8-4-4-4-12 hexadecimal characters.</div>
+          <label class="cb" style="margin-top:14px"><i class="on"><svg class="ico"><use href="#i-check"/></svg></i>Remember on this device</label>
+          <button class="btn primary" type="submit">Open notes</button>
+          <div class="note">Your ID is only stored in this browser.</div>
+        </form>
+      </main>
+    </div>
+  </div>
+</main>
+<script>
+  // Mockup only: theme switch for the workspace frame.
+  const ws = document.getElementById('ws');
+  document.querySelectorAll('#theme button').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('#theme button').forEach(x => x.setAttribute('aria-checked', String(x === b)));
+    ws.dataset.theme = b.dataset.t;
+  }));
+</script>
+</body>
+</html>

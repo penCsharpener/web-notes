@@ -1,0 +1,192 @@
+/* Design tokens, authoritative source: docs/UI.md section 2.
+   Consumers import "tailwindcss" before this file. */
+@theme {
+  /* Fonts */
+  --font-sans:
+    "Instrument Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --font-mono:
+    ui-monospace, "SF Mono", "Cascadia Mono", "Segoe UI Mono", Menlo, Consolas, "Liberation Mono",
+    monospace;
+
+  /* Note yellow (brand / accent) */
+  --color-note-100: #fff6cc;
+  --color-note-200: #ffeb99;
+  --color-note-300: #ffdf66;
+  --color-note-400: #ffd43b;
+  --color-note-500: #f2c200;
+  --color-note-600: #d9a900;
+  --color-note-700: #9c7300;
+  --color-note-800: #7a5600;
+  --color-note-900: #2a2100;
+
+  /* Ink (cool neutral) */
+  --color-ink-0: #ffffff;
+  --color-ink-25: #fafbfc;
+  --color-ink-50: #f4f5f7;
+  --color-ink-100: #e9ebef;
+  --color-ink-200: #d5d9e0;
+  --color-ink-300: #b4bac5;
+  --color-ink-400: #8a919e;
+  --color-ink-500: #646b78;
+  --color-ink-600: #4a505b;
+  --color-ink-700: #343842;
+  --color-ink-800: #22252c;
+  --color-ink-900: #171a20;
+  --color-ink-950: #0f1115;
+
+  /* Status */
+  --color-red-600: #c4321f;
+  --color-red-300: #ff8a75;
+  --color-green-700: #1e7b4f;
+  --color-green-300: #5fd49a;
+
+  /* Type scale */
+  --text-sm: 13px;
+  --text-sm--line-height: 18px;
+  --text-base: 14px;
+  --text-base--line-height: 21px;
+  --text-lg: 16px;
+  --text-lg--line-height: 22px;
+  --text-display: 26px;
+  --text-display--line-height: 32px;
+  --text-display--letter-spacing: -0.02em;
+
+  /* Radii */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 14px;
+  --radius-full: 9999px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --duration-fast: 140ms;
+  --duration-base: 180ms;
+  --duration-slow: 240ms;
+
+  /* Spacing: 4px grid */
+  --spacing: 4px;
+}
+
+/* Semantic tokens, exposed as utilities: bg-surface, text-muted, border-line ... */
+@theme inline {
+  --color-canvas: var(--wn-canvas);
+  --color-surface: var(--wn-surface);
+  --color-surface-2: var(--wn-surface-2);
+  --color-surface-hover: var(--wn-surface-hover);
+  --color-line: var(--wn-line);
+  --color-line-strong: var(--wn-line-strong);
+  --color-fg: var(--wn-fg);
+  --color-muted: var(--wn-muted);
+  --color-faint: var(--wn-faint);
+  --color-accent: var(--wn-accent);
+  --color-accent-hover: var(--wn-accent-hover);
+  --color-accent-pressed: var(--wn-accent-pressed);
+  --color-on-accent: var(--wn-on-accent);
+  --color-accent-fg: var(--wn-accent-fg);
+  --color-accent-soft: var(--wn-accent-soft);
+  --color-focus: var(--wn-focus);
+  --color-danger: var(--wn-danger);
+  --color-success: var(--wn-success);
+  --shadow-float: var(--wn-shadow-float);
+  --shadow-pop: var(--wn-shadow-pop);
+  --shadow-button: var(--wn-shadow-button);
+}
+
+:root,
+:host {
+  color-scheme: light;
+  --wn-canvas: #f4f5f7;
+  --wn-surface: #ffffff;
+  --wn-surface-2: #f4f5f7;
+  --wn-surface-hover: #e9ebef;
+  --wn-line: #e3e6eb;
+  --wn-line-strong: #c9ced6;
+  --wn-fg: #171a20;
+  --wn-muted: #646b78;
+  --wn-faint: #8a919e;
+  --wn-accent: #ffd43b;
+  --wn-accent-hover: #f2c200;
+  --wn-accent-pressed: #d9a900;
+  --wn-on-accent: #2a2100;
+  --wn-accent-fg: #7a5600;
+  --wn-accent-soft: #fff6cc;
+  --wn-focus: #171a20;
+  --wn-danger: #c4321f;
+  --wn-success: #1e7b4f;
+  --wn-highlight-bg: rgb(255 212 59 / 0.42);
+  --wn-highlight-line: #d9a900;
+  --wn-shadow-float:
+    0 0 0 1px rgb(15 17 21 / 0.08), 0 4px 10px -4px rgb(15 17 21 / 0.18),
+    0 18px 40px -12px rgb(15 17 21 / 0.32);
+  --wn-shadow-pop: 0 0 0 1px rgb(15 17 21 / 0.08), 0 8px 20px -8px rgb(15 17 21 / 0.28);
+  --wn-shadow-button:
+    0 0 0 1px rgb(42 33 0 / 0.18), 0 2px 4px rgb(15 17 21 / 0.18),
+    0 8px 18px -6px rgb(15 17 21 / 0.35);
+}
+
+/* Dark values: explicit [data-theme="dark"], or system preference unless forced light. */
+:root[data-theme="dark"],
+:host([data-theme="dark"]) {
+  color-scheme: dark;
+  --wn-canvas: #0f1115;
+  --wn-surface: #171a20;
+  --wn-surface-2: #1e2128;
+  --wn-surface-hover: #272b33;
+  --wn-line: #2a2e37;
+  --wn-line-strong: #3a3f4a;
+  --wn-fg: #eef0f3;
+  --wn-muted: #a2a9b5;
+  --wn-faint: #7a818d;
+  --wn-accent: #ffd43b;
+  --wn-accent-hover: #ffdf66;
+  --wn-accent-pressed: #f2c200;
+  --wn-on-accent: #2a2100;
+  --wn-accent-fg: #ffd43b;
+  --wn-accent-soft: rgb(255 212 59 / 0.12);
+  --wn-focus: #ffd43b;
+  --wn-danger: #ff8a75;
+  --wn-success: #5fd49a;
+  --wn-highlight-bg: rgb(255 212 59 / 0.32);
+  --wn-highlight-line: #ffd43b;
+  --wn-shadow-float:
+    0 0 0 1px rgb(255 255 255 / 0.08), 0 4px 10px -4px rgb(0 0 0 / 0.5),
+    0 18px 40px -12px rgb(0 0 0 / 0.7);
+  --wn-shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.08), 0 8px 20px -8px rgb(0 0 0 / 0.6);
+  --wn-shadow-button:
+    0 0 0 1px rgb(42 33 0 / 0.35), 0 2px 4px rgb(0 0 0 / 0.4), 0 8px 18px -6px rgb(0 0 0 / 0.6);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]),
+  :host(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --wn-canvas: #0f1115;
+    --wn-surface: #171a20;
+    --wn-surface-2: #1e2128;
+    --wn-surface-hover: #272b33;
+    --wn-line: #2a2e37;
+    --wn-line-strong: #3a3f4a;
+    --wn-fg: #eef0f3;
+    --wn-muted: #a2a9b5;
+    --wn-faint: #7a818d;
+    --wn-accent: #ffd43b;
+    --wn-accent-hover: #ffdf66;
+    --wn-accent-pressed: #f2c200;
+    --wn-on-accent: #2a2100;
+    --wn-accent-fg: #ffd43b;
+    --wn-accent-soft: rgb(255 212 59 / 0.12);
+    --wn-focus: #ffd43b;
+    --wn-danger: #ff8a75;
+    --wn-success: #5fd49a;
+    --wn-highlight-bg: rgb(255 212 59 / 0.32);
+    --wn-highlight-line: #ffd43b;
+    --wn-shadow-float:
+      0 0 0 1px rgb(255 255 255 / 0.08), 0 4px 10px -4px rgb(0 0 0 / 0.5),
+      0 18px 40px -12px rgb(0 0 0 / 0.7);
+    --wn-shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.08), 0 8px 20px -8px rgb(0 0 0 / 0.6);
+    --wn-shadow-button:
+      0 0 0 1px rgb(42 33 0 / 0.35), 0 2px 4px rgb(0 0 0 / 0.4), 0 8px 18px -6px rgb(0 0 0 / 0.6);
+  }
+}

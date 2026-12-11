@@ -1,0 +1,123 @@
+/* Rendered markdown (output of renderMarkdown). Uses only CSS variables from tokens.css,
+   so it works inside a shadow root and in the reader. */
+.wn-prose {
+  color: var(--wn-fg);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.wn-prose > :first-child {
+  margin-top: 0;
+}
+.wn-prose > :last-child {
+  margin-bottom: 0;
+}
+.wn-prose p,
+.wn-prose ul,
+.wn-prose ol,
+.wn-prose pre,
+.wn-prose blockquote,
+.wn-prose table {
+  margin: 0 0 0.75em;
+}
+.wn-prose h1,
+.wn-prose h2,
+.wn-prose h3,
+.wn-prose h4 {
+  margin: 1em 0 0.4em;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.wn-prose h1 {
+  font-size: 14px;
+}
+.wn-prose h2 {
+  font-size: 14px;
+}
+.wn-prose h3 {
+  font-size: 14px;
+  color: var(--wn-muted);
+}
+.wn-prose h4 {
+  font-size: 14px;
+  color: var(--wn-muted);
+}
+.wn-prose a {
+  color: var(--wn-accent-fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.wn-prose strong {
+  font-weight: 600;
+}
+.wn-prose ul,
+.wn-prose ol {
+  padding-left: 1.5em;
+}
+.wn-prose ul {
+  list-style: disc;
+}
+.wn-prose ol {
+  list-style: decimal;
+}
+.wn-prose li {
+  margin: 0.15em 0;
+}
+.wn-prose li:has(> input[type="checkbox"]) {
+  list-style: none;
+  margin-left: -1.4em;
+}
+.wn-prose input[type="checkbox"] {
+  margin-right: 0.45em;
+  vertical-align: -1px;
+  accent-color: var(--wn-accent-pressed);
+}
+.wn-prose code {
+  padding: 0.1em 0.35em;
+  border-radius: var(--radius-sm);
+  background: var(--wn-surface-hover);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+.wn-prose pre {
+  padding: 10px 12px;
+  overflow-x: auto;
+  border-radius: var(--radius-lg);
+  background: var(--wn-surface-hover);
+}
+.wn-prose pre code {
+  padding: 0;
+  background: none;
+  font-size: 12.5px;
+}
+.wn-prose blockquote {
+  padding-left: 12px;
+  border-left: 3px solid var(--wn-accent);
+  color: var(--wn-muted);
+}
+.wn-prose hr {
+  margin: 1em 0;
+  border: 0;
+  border-top: 1px solid var(--wn-line);
+}
+.wn-prose table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.wn-prose th,
+.wn-prose td {
+  padding: 4px 10px;
+  border: 1px solid var(--wn-line);
+  text-align: left;
+}
+.wn-prose th {
+  background: var(--wn-surface-2);
+  font-weight: 600;
+}
+.wn-prose img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-sm);
+}

@@ -1,0 +1,742 @@
+@import "tailwindcss";
+@import "@wn/shared/styles/tokens.css";
+@import "@wn/shared/styles/markdown.css";
+@import "../ui/ui.css";
+@source "../../../../packages/shared/src";
+@source "./";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* docs/UI.md 2.4: shadow host styling. Host is position: fixed; inset: 0 and ignores pointer events. */
+:host {
+  all: initial;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2147483647;
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    "Noto Sans", sans-serif;
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--wn-fg);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+@media print {
+  :host {
+    display: none;
+  }
+}
+
+.wn-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  font-family: inherit;
+}
+.wn-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+.wn-layer > *,
+.wn-layer button,
+.wn-layer input,
+.wn-layer select,
+.wn-layer textarea {
+  font-family: inherit;
+}
+.wn-root *,
+.wn-root *::before,
+.wn-root *::after {
+  box-sizing: border-box;
+}
+
+/* ---------- Floating button + ring ---------- */
+.wn-fab-root {
+  position: fixed;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 30;
+}
+.wn-fab {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  background: #ffd43b;
+  color: #2a2100;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  box-shadow: var(--wn-shadow-button);
+  transition:
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.wn-fab:hover {
+  background: #f2c200;
+  transform: scale(1.04);
+}
+.wn-fab.pressed,
+.wn-fab:active {
+  background: #d9a900;
+  transform: scale(0.97);
+}
+.wn-fab.dragging {
+  transform: scale(1.06);
+  cursor: grabbing;
+  box-shadow:
+    var(--wn-shadow-button),
+    0 16px 32px -8px rgb(15 17 21 / 0.45);
+}
+.wn-fab:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px #fff,
+    0 0 0 4px #0f1115;
+}
+.wn-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #0f1115;
+  color: #fff;
+  border: 2px solid #fff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+}
+.wn-dot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid #fff;
+}
+.wn-dot.danger {
+  background: var(--wn-danger);
+}
+.wn-dot.amber {
+  background: #f59e0b;
+}
+.wn-fab-tip {
+  position: absolute;
+  left: 50%;
+  top: -48px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  .wn-fab {
+    border: 2px solid ButtonText;
+  }
+  .wn-fab:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
+
+.wn-ring {
+  position: absolute;
+  left: -86px;
+  top: -86px;
+  overflow: visible;
+  z-index: 20;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 14px rgb(15 17 21 / 0.28));
+}
+.wn-ring svg {
+  overflow: visible;
+  display: block;
+}
+.wn-ring .seg {
+  pointer-events: auto;
+  cursor: pointer;
+  outline: none;
+  transform-origin: 86px 86px;
+  animation: wn-seg-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--i, 0) * 30ms);
+}
+.wn-ring .seg .fill {
+  fill: var(--wn-surface);
+  stroke: var(--wn-surface);
+  stroke-linejoin: round;
+  transition:
+    fill 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    stroke 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.wn-ring .seg .edge {
+  fill: var(--wn-line);
+  stroke: var(--wn-line);
+  stroke-linejoin: round;
+}
+.wn-ring .seg .ico {
+  color: var(--wn-muted);
+  pointer-events: none;
+}
+.wn-ring .seg:hover .fill,
+.wn-ring .seg.hot .fill,
+.wn-ring .seg:focus-visible .fill {
+  fill: #ffd43b;
+  stroke: #ffd43b;
+}
+.wn-ring .seg:hover .ico,
+.wn-ring .seg.hot .ico,
+.wn-ring .seg:focus-visible .ico {
+  color: #2a2100;
+}
+.wn-ring .seg:active .fill {
+  fill: #f2c200;
+  stroke: #f2c200;
+}
+.wn-ring .seg:focus-visible .edge {
+  stroke: var(--wn-focus);
+  fill: var(--wn-focus);
+}
+@keyframes wn-seg-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.wn-tip-wrap {
+  width: 100%;
+}
+.wn-tip-wrap .wn-tip {
+  display: inline-block;
+}
+
+/* ---------- Cards and sheets ---------- */
+.wn-card {
+  position: fixed;
+  pointer-events: auto;
+  background: var(--wn-surface);
+  color: var(--wn-fg);
+  border-radius: 14px;
+  box-shadow: var(--wn-shadow-float);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 50;
+  animation: wn-card-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes wn-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+.wn-card.sheet {
+  border-radius: 14px 14px 0 0;
+  animation-duration: 240ms;
+}
+.wn-handle {
+  width: 32px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--wn-line-strong);
+  margin: 8px auto 0;
+  flex: none;
+}
+.wn-ed-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 8px 0 16px;
+  flex: none;
+}
+.wn-ed-head h3 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wn-dirty {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--wn-accent-fg);
+  flex: none;
+}
+.wn-ed-scroll {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.wn-ed-sec {
+  padding: 12px 16px;
+}
+.wn-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px 6px 16px;
+  border-top: 1px solid var(--wn-line);
+  border-bottom: 1px solid var(--wn-line);
+  background: var(--wn-surface-2);
+  flex-wrap: wrap;
+}
+.wn-tools {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.wn-tools .wn-ibtn:hover {
+  background: var(--wn-surface-hover);
+}
+.wn-ed-body {
+  padding: 14px 16px;
+  min-height: 170px;
+}
+.wn-ed-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 0 12px;
+  border-top: 1px solid var(--wn-line);
+  flex: none;
+  background: var(--wn-surface);
+}
+.wn-stamp {
+  flex: 1;
+  text-align: center;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--wn-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.wn-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  min-height: 32px;
+  padding: 3px 6px;
+  border: 1px solid var(--wn-line-strong);
+  border-radius: 8px;
+  background: var(--wn-surface);
+}
+.wn-tags:focus-within {
+  border-color: var(--wn-fg);
+}
+.wn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 22px;
+  padding: 0 4px 0 8px;
+  border-radius: 999px;
+  background: var(--wn-accent-soft);
+  color: var(--wn-accent-fg);
+  font-size: 13px;
+  line-height: 18px;
+}
+.wn-chip button {
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 50%;
+}
+.wn-chip button:hover {
+  background: rgb(0 0 0 / 0.08);
+}
+.wn-tag-input {
+  flex: 1;
+  min-width: 70px;
+  border: 0;
+  background: transparent;
+  color: var(--wn-fg);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+  height: 24px;
+}
+
+.wn-sheet {
+  position: fixed;
+  top: 12px;
+  bottom: 12px;
+  right: 12px;
+  width: 400px;
+  max-width: calc(100vw - 24px);
+  pointer-events: auto;
+  background: var(--wn-surface);
+  color: var(--wn-fg);
+  border-radius: 14px;
+  box-shadow: var(--wn-shadow-float);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 40;
+  animation: wn-sheet-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes wn-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+@media (max-width: 480px) {
+  .wn-sheet {
+    inset: 0;
+    width: auto;
+    max-width: none;
+    border-radius: 0;
+  }
+}
+.wn-sh-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 52px;
+  padding: 0 8px 0 16px;
+  flex: none;
+}
+.wn-sh-head h3 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+  flex: 1;
+}
+.wn-sh-head h3 span {
+  font-weight: 400;
+  color: var(--wn-muted);
+  margin-left: 6px;
+}
+.wn-sh-pad {
+  padding: 0 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: none;
+}
+.wn-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+}
+.wn-list {
+  overflow: auto;
+  flex: 1;
+  border-top: 1px solid var(--wn-line);
+  overscroll-behavior: contain;
+}
+.wn-sheet-scroll {
+  overflow: auto;
+  flex: 1;
+  overscroll-behavior: contain;
+}
+.wn-sh-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  font-size: 13px;
+  color: var(--wn-muted);
+}
+
+/* settings form (sheet + options page) */
+.wn-set {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.wn-set-grp {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.wn-set-grp + .wn-set-grp {
+  border-top: 1px solid var(--wn-line);
+  padding-top: 20px;
+}
+.wn-set-grp h4 {
+  margin: 0 0 2px;
+  font-size: 14px;
+  line-height: 21px;
+  font-weight: 600;
+}
+.wn-inrow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.wn-grp-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.wn-pre {
+  max-height: 6lh;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 8px;
+  background: var(--wn-surface-2);
+  border-radius: 6px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.wn-hidden-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.wn-hidden-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.wn-danger-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--wn-danger);
+  border-radius: 8px;
+}
+.wn-shortcuts {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+.wn-shortcuts div {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: 12px;
+  align-items: baseline;
+}
+.wn-shortcuts dt,
+.wn-shortcuts dd {
+  margin: 0;
+}
+
+/* ---------- Anchors, preview, pill, menu, toast ---------- */
+.wn-anchor-icon {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffd43b;
+  color: #2a2100;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: var(--wn-shadow-pop);
+  transition:
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.wn-anchor-icon:hover {
+  transform: scale(1.12);
+  background: #f2c200;
+}
+.wn-anchor-icon:focus-visible {
+  outline: 2px solid var(--wn-focus);
+  outline-offset: 2px;
+}
+.wn-anchor-count {
+  position: absolute;
+  top: -7px;
+  right: -8px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: #0f1115;
+  color: #fff;
+  font-size: 13px;
+  line-height: 14px;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+  transform: scale(0.8);
+  transform-origin: top right;
+}
+.wn-menu {
+  position: absolute;
+  left: 0;
+  top: 24px;
+  min-width: 200px;
+  max-width: 280px;
+  background: var(--wn-surface);
+  border-radius: 14px;
+  box-shadow: var(--wn-shadow-pop);
+  padding: 4px;
+  pointer-events: auto;
+  z-index: 60;
+}
+.wn-menu-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--wn-fg);
+  font: inherit;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wn-menu-item:hover {
+  background: var(--wn-surface-2);
+}
+.wn-preview {
+  position: fixed;
+  pointer-events: auto;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--wn-surface);
+  color: var(--wn-fg);
+  box-shadow: var(--wn-shadow-pop);
+  z-index: 60;
+  cursor: pointer;
+}
+.wn-pv-body {
+  font-size: 13px;
+  line-height: 18px;
+  margin-bottom: 8px;
+  max-height: 5.5em;
+  overflow: hidden;
+}
+.wn-pv-body .wn-prose {
+  font-size: 13px;
+  line-height: 18px;
+}
+.wn-pv-meta {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.wn-pv-meta span {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.wn-pill {
+  position: fixed;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 0;
+  background: #171a20;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: var(--wn-shadow-pop);
+  z-index: 60;
+}
+.wn-pill:hover {
+  background: #22252c;
+}
+.wn-pill:focus-visible {
+  outline: 2px solid #ffd43b;
+  outline-offset: 2px;
+}
+.wn-toast {
+  position: fixed;
+  bottom: 24px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 0 8px 0 14px;
+  border-radius: 8px;
+  background: #171a20;
+  color: #fff;
+  font-size: 13px;
+  line-height: 18px;
+  box-shadow: var(--wn-shadow-pop);
+  pointer-events: auto;
+  z-index: 70;
+  animation: wn-card-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.wn-toast-action {
+  color: #ffd43b;
+}
+.wn-toast-action:hover {
+  background: rgb(255 255 255 / 0.1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wn-ring .seg,
+  .wn-card,
+  .wn-sheet,
+  .wn-toast {
+    animation: wn-fade 100ms linear both;
+  }
+  @keyframes wn-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  .wn-fab,
+  .wn-anchor-icon {
+    transition:
+      opacity 100ms linear,
+      background-color 100ms linear;
+  }
+  .wn-fab:hover,
+  .wn-anchor-icon:hover {
+    transform: none;
+  }
+}

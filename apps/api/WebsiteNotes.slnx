@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/WebsiteNotes.Api/WebsiteNotes.Api.csproj" />
+    <Project Path="src/WebsiteNotes.Migrations/WebsiteNotes.Migrations.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/WebsiteNotes.Api.Tests/WebsiteNotes.Api.Tests.csproj" />
+  </Folder>
+</Solution>

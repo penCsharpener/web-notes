@@ -1,0 +1,10 @@
+node_modules
+dist
+dist-firefox
+bin
+obj
+.env
+*.local
+.vs
+.idea
+*.tsbuildinfo

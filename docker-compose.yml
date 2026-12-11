@@ -1,0 +1,103 @@
+name: website-notes
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-website_notes}
+      POSTGRES_USER: ${POSTGRES_USER:-notes}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql # PG18 image layout (PGDATA=/var/lib/postgresql/18/docker)
+    ports:
+      - "${POSTGRES_BIND:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  migrator:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+      target: migrator
+    environment:
+      ConnectionStrings__Notes: "Host=postgres;Port=5432;Database=${POSTGRES_DB:-website_notes};Username=${POSTGRES_USER:-notes};Password=${POSTGRES_PASSWORD}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+      target: api
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__Notes: "Host=postgres;Port=5432;Database=${POSTGRES_DB:-website_notes};Username=${POSTGRES_USER:-notes};Password=${POSTGRES_PASSWORD}"
+      Api__EnableSwagger: ${ENABLE_SWAGGER:-false}
+      Cors__AllowedOrigins: ${CORS_ALLOWED_ORIGINS:-}
+      Cleanup__IntervalMinutes: ${CLEANUP_INTERVAL_MINUTES:-60}
+      Cleanup__ExpiryGraceDays: ${EXPIRY_GRACE_DAYS:-7}
+      Cleanup__TombstoneRetentionDays: ${TOMBSTONE_RETENTION_DAYS:-90}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
+    ports:
+      - "${API_PORT:-5080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  reader:
+    build:
+      context: .
+      dockerfile: apps/reader/Dockerfile
+    environment:
+      API_UPSTREAM: http://api:8080
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${READER_PORT:-5081}:8080"
+    restart: unless-stopped
+
+  extension:
+    build:
+      context: .
+      dockerfile: apps/extension/Dockerfile
+      target: artifact
+      args:
+        TARGET: chrome
+    volumes:
+      - ./dist/extension:/out
+    restart: "no"
+
+  extension-watch:
+    profiles: ["dev"]
+    build:
+      context: .
+      dockerfile: apps/extension/Dockerfile
+      target: deps
+    working_dir: /repo/apps/extension
+    command: ["bun", "run", "build:watch"]
+    environment:
+      OUT_DIR: /out
+      VITE_WATCH_POLL: "1"
+      TARGET: chrome
+    volumes:
+      - ./:/repo
+      - /repo/node_modules
+      - ./dist/extension:/out
+
+volumes:
+  pgdata:

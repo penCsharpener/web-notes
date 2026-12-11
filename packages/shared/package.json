@@ -1,0 +1,24 @@
+{
+  "name": "@wn/shared",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./markdown": "./src/markdown.ts",
+    "./styles/tokens.css": "./src/styles/tokens.css",
+    "./styles/markdown.css": "./src/styles/markdown.css"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "marked": "18.4.1",
+    "dompurify": "3.5.1"
+  },
+  "devDependencies": {
+    "@types/jsdom": "21.1.7",
+    "jsdom": "26.1.0",
+    "@types/bun": "1.4.5"
+  }
+}
