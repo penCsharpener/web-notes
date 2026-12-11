@@ -43,6 +43,10 @@ export default defineManifest(() => {
     options_ui: { page: "src/options/index.html", open_in_tab: true },
     permissions,
     host_permissions: ["<all_urls>"],
+    // sqlite-wasm runs in the offscreen document / worker; MV3's default CSP forbids compiling wasm.
+    content_security_policy: {
+      extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
+    },
     commands: {
       "new-note": {
         suggested_key: { default: "Alt+Shift+M" },
