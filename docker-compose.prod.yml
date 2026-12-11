@@ -1,0 +1,109 @@
+# Production deployment: Postgres + migrator + sync API + reader.
+#   cp .env.example .env   # set a strong POSTGRES_PASSWORD, CORS_ALLOWED_ORIGINS
+#   docker compose -f docker-compose.prod.yml up -d --build
+# Put a TLS-terminating reverse proxy in front of API_PORT / READER_PORT.
+name: website-notes
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-db-conn: &db-conn
+  ConnectionStrings__Notes: "Host=postgres;Port=5432;Database=${POSTGRES_DB:-website_notes};Username=${POSTGRES_USER:-notes};Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-website_notes}
+      POSTGRES_USER: ${POSTGRES_USER:-notes}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql # PG18 image layout
+    # No published port: only reachable from the compose network.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [backend]
+    logging: *logging
+    restart: always
+
+  migrator:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+      target: migrator
+    environment:
+      <<: *db-conn
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [backend]
+    logging: *logging
+    restart: "no"
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+      target: api
+    environment:
+      <<: *db-conn
+      ASPNETCORE_ENVIRONMENT: Production
+      Api__EnableSwagger: "false"
+      Cors__AllowedOrigins: ${CORS_ALLOWED_ORIGINS:-}
+      Cleanup__IntervalMinutes: ${CLEANUP_INTERVAL_MINUTES:-60}
+      Cleanup__ExpiryGraceDays: ${EXPIRY_GRACE_DAYS:-7}
+      Cleanup__TombstoneRetentionDays: ${TOMBSTONE_RETENTION_DAYS:-90}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
+    ports:
+      - "${API_BIND:-127.0.0.1}:${API_PORT:-5080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+    logging: *logging
+    restart: always
+
+  reader:
+    build:
+      context: .
+      dockerfile: apps/reader/Dockerfile
+    environment:
+      API_UPSTREAM: http://api:8080
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${READER_BIND:-127.0.0.1}:${READER_PORT:-5081}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+    logging: *logging
+    restart: always
+
+networks:
+  backend:
+
+volumes:
+  pgdata:
