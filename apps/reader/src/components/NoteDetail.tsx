@@ -1,5 +1,10 @@
 import {
+  actionForKey,
+  applyEdit,
+  applyFormat,
+  continueList,
   deriveTitle,
+  type FormatAction,
   formatDate,
   formatDateTime,
   formatRelativeTime,
@@ -26,9 +31,10 @@ import { ApiError } from "../api/client";
 import { type useNote, useUpdateNote } from "../api/hooks";
 import { cn } from "../lib/cn";
 import { bodyError, isChanged, type NoteEdit, parseTags } from "../lib/edit-note";
+import { FormatToolbar, useNarrow } from "./FormatToolbar";
 import { keyLabel } from "./NoteCard";
 import { useToast } from "./toast";
-import { Button, Checkbox, IconButton, TextInput } from "./ui";
+import { Button, Checkbox, IconButton, Segmented, TextInput } from "./ui";
 
 const MODE_LABEL: Record<MatchMode, string> = {
   exact: "Exact URL",
@@ -310,7 +316,13 @@ function NoteEditor({
   const [tagsText, setTagsText] = useState(note.tags.join(", "));
   const [isTodo, setIsTodo] = useState(note.isTodo);
   const [isDone, setIsDone] = useState(note.isDone);
+  const [mode, setMode] = useState<"write" | "preview">("write");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const previewRef = useRef<HTMLElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  /** caret kept across Write/Preview, since the textarea unmounts in preview */
+  const selection = useRef<[number, number] | null>(null);
+  const narrow = useNarrow(boxRef, 480);
   const id = useId();
 
   const parsed = parseTags(tagsText);
@@ -318,6 +330,7 @@ function NoteEditor({
   const edit: NoteEdit = { body, tags: parsed.tags, isTodo, isDone };
   const changed = isChanged(note, edit);
   const canSave = changed && !parsed.error && !bodyErr && !update.isPending;
+  const previewHtml = useMemo(() => (mode === "preview" ? renderMarkdown(body) : ""), [mode, body]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -325,6 +338,25 @@ function NoteEditor({
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   }, []);
+
+  // After a Write/Preview switch: restore the caret, and move focus into the new pane when the
+  // old one had it (it unmounted, so focus fell back to the body).
+  const firstMode = useRef(true);
+  useEffect(() => {
+    if (firstMode.current) {
+      firstMode.current = false;
+      return;
+    }
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (mode === "write") {
+      const el = textareaRef.current;
+      if (!el) return;
+      if (selection.current) el.setSelectionRange(...selection.current);
+      if (lost) el.focus();
+    } else if (lost) {
+      previewRef.current?.focus();
+    }
+  }, [mode]);
 
   useEffect(() => {
     if (!changed) return;
@@ -344,10 +376,45 @@ function NoteEditor({
     onClose();
   }
 
+  function switchMode(next: "write" | "preview") {
+    const el = textareaRef.current;
+    if (el) selection.current = [el.selectionStart, el.selectionEnd];
+    setMode(next);
+  }
+
+  function format(action: FormatAction) {
+    const el = textareaRef.current;
+    if (!el || mode !== "write") return;
+    applyEdit(el, applyFormat(action, el.value, el.selectionStart, el.selectionEnd));
+  }
+
+  function onTextKey(e: KeyboardEvent<HTMLTextAreaElement>) {
+    const a = actionForKey(e.nativeEvent);
+    if (a) {
+      e.preventDefault();
+      format(a);
+      return;
+    }
+    if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const el = e.currentTarget;
+      if (el.selectionStart === el.selectionEnd) {
+        const r = continueList(el.value, el.selectionStart);
+        if (r) {
+          e.preventDefault();
+          applyEdit(el, r);
+        }
+      }
+    }
+  }
+
   function onKeyDown(e: KeyboardEvent<HTMLFormElement>) {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+    const mod = e.ctrlKey || e.metaKey;
+    if (e.key === "Enter" && mod) {
       e.preventDefault();
       save();
+    } else if (mod && e.shiftKey && e.key.toLowerCase() === "p") {
+      e.preventDefault();
+      switchMode(mode === "write" ? "preview" : "write");
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -369,17 +436,59 @@ function NoteEditor({
         <label htmlFor={`${id}-body`} className="text-sm font-medium">
           Note
         </label>
-        <textarea
-          id={`${id}-body`}
-          ref={textareaRef}
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          spellCheck
-          aria-invalid={bodyErr !== null}
-          aria-describedby={`${id}-body-hint`}
-          placeholder="Write a note. Markdown works."
-          className="box-border min-h-60 w-full resize-y rounded-md border border-line-strong bg-surface px-3 py-2 font-mono text-sm leading-[1.55] text-fg [field-sizing:content] placeholder:text-faint hover:border-ink-400 focus-visible:border-fg aria-[invalid=true]:border-danger"
-        />
+        <div
+          ref={boxRef}
+          className={cn(
+            "overflow-hidden rounded-md border bg-surface outline-offset-2 outline-focus has-[textarea:focus-visible]:outline-2",
+            bodyErr
+              ? "border-danger"
+              : "border-line-strong hover:border-ink-400 has-[textarea:focus-visible]:border-fg",
+          )}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-2 py-1.5 pr-3 pl-4">
+            <Segmented
+              label="Editor mode"
+              value={mode}
+              onChange={switchMode}
+              options={[
+                { value: "write", label: "Write" },
+                { value: "preview", label: "Preview" },
+              ]}
+            />
+            <FormatToolbar disabled={mode === "preview"} narrow={narrow} onAction={format} />
+          </div>
+          {mode === "write" ? (
+            <textarea
+              id={`${id}-body`}
+              ref={textareaRef}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              onKeyDown={onTextKey}
+              spellCheck
+              aria-invalid={bodyErr !== null}
+              aria-describedby={`${id}-body-hint`}
+              placeholder="Write a note. Markdown works."
+              className="box-border block min-h-60 w-full resize-y border-0 bg-transparent px-4 py-3.5 text-base leading-[1.55] text-fg [field-sizing:content] placeholder:text-faint focus-visible:outline-none"
+            />
+          ) : (
+            <section
+              ref={previewRef}
+              tabIndex={-1}
+              aria-label="Preview"
+              className="min-h-60 px-4 py-3.5 focus-visible:outline-none"
+            >
+              {body.trim() ? (
+                <div
+                  className="wn-prose"
+                  // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized by renderMarkdown (DOMPurify)
+                  dangerouslySetInnerHTML={{ __html: previewHtml }}
+                />
+              ) : (
+                <p className="m-0 text-muted">Nothing to preview yet.</p>
+              )}
+            </section>
+          )}
+        </div>
         <p
           id={`${id}-body-hint`}
           className={cn("m-0 text-sm", bodyErr ? "text-danger" : "text-muted")}

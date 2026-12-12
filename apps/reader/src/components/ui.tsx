@@ -1,5 +1,13 @@
 import { Check, ChevronDown } from "lucide-react";
-import { type ComponentProps, type ReactNode, useId } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { cn } from "../lib/cn";
 
 type ButtonVariant = "primary" | "secondary" | "ghost";
@@ -38,19 +46,93 @@ export function Button({
 export function IconButton({
   className,
   small,
+  toolbar,
+  active,
   type = "button",
   ...rest
-}: ComponentProps<"button"> & { small?: boolean }) {
+}: ComponentProps<"button"> & {
+  small?: boolean;
+  /** sits on a surface-2 strip: 28px, hover one step darker */
+  toolbar?: boolean;
+  /** pressed/open state */
+  active?: boolean;
+}) {
   return (
     <button
       type={type}
       className={cn(
-        "inline-grid shrink-0 place-items-center rounded-sm text-muted transition-colors duration-(--duration-fast) ease-(--ease-out) hover:bg-surface-2 hover:text-fg",
-        small ? "size-7" : "size-9",
+        "inline-grid shrink-0 place-items-center rounded-sm transition-colors duration-(--duration-fast) ease-(--ease-out) disabled:opacity-45",
+        small || toolbar ? "size-7" : "size-9",
+        active
+          ? "bg-accent-soft text-accent-fg"
+          : cn(
+              "text-muted enabled:hover:text-fg",
+              toolbar ? "enabled:hover:bg-surface-hover" : "enabled:hover:bg-surface-2",
+            ),
         className,
       )}
       {...rest}
     />
+  );
+}
+
+let lastTooltipAt = 0;
+
+/**
+ * Label (and shortcut hint) shown above the wrapped control after the hover delay,
+ * or right away when another tooltip was shown in the last 800ms (docs/UI.md, Tooltip).
+ */
+export function Tooltip({
+  label,
+  shortcut,
+  children,
+}: {
+  label: string;
+  shortcut?: string;
+  children: ReactNode;
+}) {
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const wrap = useRef<HTMLSpanElement>(null);
+  const show = useCallback(() => {
+    clearTimeout(timer.current);
+    const delay = Date.now() - lastTooltipAt < 800 ? 0 : 500;
+    timer.current = setTimeout(() => {
+      const r = wrap.current?.getBoundingClientRect();
+      if (!r) return;
+      lastTooltipAt = Date.now();
+      setPos({ x: r.left + r.width / 2, y: r.top - 6 });
+    }, delay);
+  }, []);
+  const hide = useCallback(() => {
+    clearTimeout(timer.current);
+    if (pos) lastTooltipAt = Date.now();
+    setPos(null);
+  }, [pos]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: hover/focus listeners only show the tooltip; the wrapped control stays the interactive element
+    <span
+      ref={wrap}
+      className="inline-flex"
+      onPointerEnter={show}
+      onPointerLeave={hide}
+      onFocus={show}
+      onBlur={hide}
+      onPointerDown={hide}
+    >
+      {children}
+      {pos && (
+        <span
+          role="tooltip"
+          className="pointer-events-none fixed z-60 max-w-60 -translate-x-1/2 -translate-y-full rounded-sm bg-fg px-2 py-1 text-sm whitespace-nowrap text-surface shadow-pop"
+          style={{ left: pos.x, top: pos.y }}
+        >
+          {label}
+          {shortcut && <kbd className="ml-2 font-[inherit] opacity-70">{shortcut}</kbd>}
+        </span>
+      )}
+    </span>
   );
 }
 

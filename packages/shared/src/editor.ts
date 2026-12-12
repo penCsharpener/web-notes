@@ -1,4 +1,7 @@
-/** Pure markdown transforms for the toolbar (docs/UI.md 5.3, DESIGN.md 10.4). */
+/**
+ * Formatting toolbar logic shared by the extension and the reader (docs/UI.md 5.3, DESIGN.md 10.4):
+ * pure markdown transforms, the tool list with shortcuts, the shortcut map and the textarea helper.
+ */
 
 export interface EditResult {
   text: string;
@@ -241,4 +244,92 @@ export function toggleTask(src: string, index: number): string {
       return `${pre}[${mark === " " ? "x" : " "}]`;
     },
   );
+}
+
+// --- Toolbar metadata ------------------------------------------------------------------------
+
+const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+const MOD = isMac ? "⌘" : "Ctrl+";
+const ALT = isMac ? "⌥" : "Alt+";
+const SHIFT = isMac ? "⇧" : "Shift+";
+
+export interface FormatTool {
+  action: FormatAction;
+  label: string;
+  /** shortcut hint for the tooltip, e.g. "Ctrl+B" or "⌘B" */
+  shortcut: string;
+  /** collapses into the overflow row on narrow editors */
+  optional?: boolean;
+}
+
+/** Toolbar buttons in display order. Each app maps `action` to its icon. */
+export const FORMAT_TOOLS: readonly FormatTool[] = [
+  { action: "bold", label: "Bold", shortcut: `${MOD}B` },
+  { action: "italic", label: "Italic", shortcut: `${MOD}I` },
+  { action: "heading", label: "Heading", shortcut: `${MOD}${ALT}2` },
+  { action: "list", label: "Bullet list", shortcut: `${MOD}${SHIFT}8` },
+  { action: "checklist", label: "Checklist", shortcut: `${MOD}${SHIFT}9` },
+  { action: "link", label: "Link", shortcut: `${MOD}K`, optional: true },
+  { action: "code", label: "Inline code", shortcut: `${MOD}E`, optional: true },
+  { action: "quote", label: "Quote", shortcut: `${MOD}${SHIFT}.`, optional: true },
+];
+
+/** Map a keydown to a format action (uses `code` so Shift-digit layouts work). */
+export function actionForKey(e: {
+  key: string;
+  code: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}): FormatAction | null {
+  const m = isMac ? e.metaKey : e.ctrlKey;
+  if (!m) return null;
+  const k = e.key.toLowerCase();
+  if (!e.shiftKey && !e.altKey) {
+    if (k === "b") return "bold";
+    if (k === "i") return "italic";
+    if (k === "k") return "link";
+    if (k === "e") return "code";
+  }
+  if (e.altKey && !e.shiftKey && e.code === "Digit2") return "heading";
+  if (e.shiftKey && !e.altKey) {
+    if (e.code === "Digit8") return "list";
+    if (e.code === "Digit9") return "checklist";
+    if (e.code === "Period") return "quote";
+  }
+  return null;
+}
+
+// --- Textarea helper -------------------------------------------------------------------------
+
+/**
+ * Apply an edit to a textarea so native undo keeps working: replace only the changed span via
+ * `execCommand("insertText")`, falling back to `setRangeText` plus a synthetic input event.
+ */
+export function applyEdit(ta: HTMLTextAreaElement, res: EditResult): void {
+  const old = ta.value;
+  const next = res.text;
+  const max = Math.min(old.length, next.length);
+  let p = 0;
+  while (p < max && old[p] === next[p]) p++;
+  let s = 0;
+  while (s < max - p && old[old.length - 1 - s] === next[next.length - 1 - s]) s++;
+  const insert = next.slice(p, next.length - s);
+  ta.focus();
+  ta.setSelectionRange(p, old.length - s);
+  let ok = false;
+  try {
+    ok =
+      insert === ""
+        ? document.execCommand("delete")
+        : document.execCommand("insertText", false, insert);
+  } catch {
+    ok = false;
+  }
+  if (!ok || ta.value !== next) {
+    ta.setRangeText(insert, p, old.length - s, "end");
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  ta.setSelectionRange(res.selStart, res.selEnd);
 }

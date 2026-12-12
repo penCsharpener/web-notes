@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { applyFormat, continueList, toggleTask } from "./format.ts";
+import { actionForKey, applyFormat, continueList, FORMAT_TOOLS, toggleTask } from "./editor";
 
 const sel = (text: string, a: number, b = a) => ({ text, a, b });
 
@@ -109,6 +109,53 @@ describe("toggleTask", () => {
     expect(toggleTask(src, 0)).toBe("- [x] a\n- [x] b\n- [ ] c");
     expect(toggleTask(src, 1)).toBe("- [ ] a\n- [ ] b\n- [ ] c");
     expect(toggleTask(src, 2)).toBe("- [ ] a\n- [x] b\n- [x] c");
+  });
+});
+describe("toolbar metadata and shortcuts", () => {
+  const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const key = (key: string, code: string, mods: { shift?: boolean; alt?: boolean } = {}) => ({
+    key,
+    code,
+    ctrlKey: !isMac,
+    metaKey: isMac,
+    shiftKey: mods.shift ?? false,
+    altKey: mods.alt ?? false,
+  });
+
+  test("tools are in toolbar order, optional ones last", () => {
+    expect(FORMAT_TOOLS.map((t) => t.action)).toEqual([
+      "bold",
+      "italic",
+      "heading",
+      "list",
+      "checklist",
+      "link",
+      "code",
+      "quote",
+    ]);
+    expect(FORMAT_TOOLS.filter((t) => t.optional).map((t) => t.action)).toEqual([
+      "link",
+      "code",
+      "quote",
+    ]);
+  });
+
+  test("every tool's shortcut maps back to its action", () => {
+    expect(actionForKey(key("b", "KeyB"))).toBe("bold");
+    expect(actionForKey(key("i", "KeyI"))).toBe("italic");
+    expect(actionForKey(key("©", "Digit2", { alt: true }))).toBe("heading");
+    expect(actionForKey(key("*", "Digit8", { shift: true }))).toBe("list");
+    expect(actionForKey(key("(", "Digit9", { shift: true }))).toBe("checklist");
+    expect(actionForKey(key("k", "KeyK"))).toBe("link");
+    expect(actionForKey(key("e", "KeyE"))).toBe("code");
+    expect(actionForKey(key(">", "Period", { shift: true }))).toBe("quote");
+  });
+
+  test("ignores keys without the modifier and unrelated combos", () => {
+    expect(actionForKey({ ...key("b", "KeyB"), ctrlKey: false, metaKey: false })).toBeNull();
+    expect(actionForKey(key("Enter", "Enter"))).toBeNull();
+    expect(actionForKey(key("P", "KeyP", { shift: true }))).toBeNull();
+    expect(actionForKey(key("B", "KeyB", { shift: true }))).toBeNull();
   });
 });
 void sel;

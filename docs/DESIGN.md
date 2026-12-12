@@ -107,6 +107,8 @@ website-notes/
         markdown.ts              # renderMarkdown(), deriveTitle(), toPlainSnippet()
         markdown.test.ts
         format.ts                # relative time, date presets
+        editor.ts                # toolbar markdown transforms, tool list, shortcuts, applyEdit (tested)
+        editor.test.ts
         constants.ts             # EXPIRY_GRACE_DAYS, limits, TRACKING_PARAMS
         styles/
           tokens.css             # @theme design tokens (shared by both apps)
@@ -177,9 +179,6 @@ website-notes/
             SettingsPanel.tsx    # wraps shared SettingsForm
             AnchorLayer.tsx      # inline icons near anchored text
             Toast.tsx
-          editor/
-            format.ts            # pure markdown transforms (tested)
-            format.test.ts
         options/
           index.html
           main.tsx
@@ -1716,7 +1715,7 @@ Hooks:
   - A new empty note is discarded on close.
   - Draft safety: while unsaved changes are pending, the close and Esc actions flush the save first.
 
-**Toolbar transforms** (`editor/format.ts`). Each transform is pure: `(text, selStart, selEnd) => {text, selStart, selEnd}`.
+**Toolbar transforms** (`packages/shared/src/editor.ts`, used by the extension and the reader). Each transform is pure: `(text, selStart, selEnd) => {text, selStart, selEnd}`.
 
 | Action               | Behaviour                                                                                                                              |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |

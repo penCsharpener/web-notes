@@ -1,5 +1,9 @@
 import {
+  actionForKey,
+  applyEdit,
+  applyFormat,
   buildKey,
+  continueList,
   domainFromKey,
   expiryPresets,
   formatDate,
@@ -14,6 +18,7 @@ import {
   normalizeUrl,
   type TextAnchor,
   toDatetimeLocalValue,
+  toggleTask,
 } from "@wn/shared";
 import { Bell, Check, StickyNote, Trash2, TriangleAlert, Unlink, X } from "lucide-react";
 import {
@@ -33,11 +38,10 @@ import { keyForMode, MODE_OPTIONS, validateKeyUi } from "../../ui/note-ui.ts";
 import { currentSelectionRange } from "../actions.ts";
 import { captureAnchor } from "../anchoring/capture.ts";
 import { anchors } from "../anchoring/controller.ts";
-import { applyFormat, continueList, type EditResult, toggleTask } from "../editor/format.ts";
 import { type EditorState, useStore } from "../store.ts";
 import { useButtonCenter } from "./FloatingButton.tsx";
 import { placeCard } from "./placement.ts";
-import { actionForKey, Toolbar } from "./Toolbar.tsx";
+import { Toolbar } from "./Toolbar.tsx";
 
 interface EditState {
   body: string;
@@ -67,33 +71,6 @@ function fromNote(n: Note): EditState {
     tags: n.tags,
     anchor: n.anchor,
   };
-}
-
-function applyEdit(ta: HTMLTextAreaElement, res: EditResult): void {
-  const old = ta.value;
-  const next = res.text;
-  const max = Math.min(old.length, next.length);
-  let p = 0;
-  while (p < max && old[p] === next[p]) p++;
-  let s = 0;
-  while (s < max - p && old[old.length - 1 - s] === next[next.length - 1 - s]) s++;
-  const insert = next.slice(p, next.length - s);
-  ta.focus();
-  ta.setSelectionRange(p, old.length - s);
-  let ok = false;
-  try {
-    ok =
-      insert === ""
-        ? document.execCommand("delete")
-        : document.execCommand("insertText", false, insert);
-  } catch {
-    ok = false;
-  }
-  if (!ok || ta.value !== next) {
-    ta.setRangeText(insert, p, old.length - s, "end");
-    ta.dispatchEvent(new Event("input", { bubbles: true }));
-  }
-  ta.setSelectionRange(res.selStart, res.selEnd);
 }
 
 function lastRect(
