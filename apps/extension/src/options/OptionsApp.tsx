@@ -55,7 +55,7 @@ export function OptionsApp() {
   return (
     <div className="wn-page">
       <h1>Website Notes</h1>
-      <div className="wn-sm wn-muted">Settings</div>
+      <div className="wn-sm wn-muted">Settings · Profile: {settings.profile}</div>
       {onboarding && (
         <div className="wn-banner" role="status">
           Welcome! Your notes work offline right away. To sync, enter your server URL.

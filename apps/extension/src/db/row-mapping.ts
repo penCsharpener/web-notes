@@ -1,4 +1,4 @@
-import type { Note, TextAnchor } from "@wn/shared";
+import { DEFAULT_PROFILE, type Note, type TextAnchor } from "@wn/shared";
 
 export interface NoteRow {
   id: string;
@@ -23,6 +23,7 @@ export interface NoteRow {
   server_seq: number | null;
   dirty: number;
   sync_error: string | null;
+  profile: string;
 }
 
 const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
@@ -68,6 +69,7 @@ export function rowToNote(r: NoteRow): Note {
     version: r.version,
     deviceId: r.device_id,
     seq: r.server_seq,
+    profile: r.profile || DEFAULT_PROFILE,
   };
 }
 
@@ -93,5 +95,6 @@ export function noteToParams(n: Note): Record<string, unknown> {
     $version: n.version,
     $device_id: n.deviceId,
     $server_seq: n.seq,
+    $profile: n.profile || DEFAULT_PROFILE,
   };
 }

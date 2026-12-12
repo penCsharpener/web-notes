@@ -3,7 +3,7 @@
  * Valid sync ID: 3f2b9c1e-7a4d-4e21-9b8f-5c0a1d2e3f4a (any other valid GUID gets 404 from /api/me).
  * Mirrors the query semantics of GET /api/notes closely enough for UI work; not a test oracle.
  */
-import type { Note } from "@wn/shared";
+import { DEFAULT_PROFILE, type Note } from "@wn/shared";
 
 const USER = "3f2b9c1e-7a4d-4e21-9b8f-5c0a1d2e3f4a";
 const NOW = Date.now();
@@ -27,15 +27,18 @@ function note(p: Partial<Note> & Pick<Note, "id" | "body" | "domain" | "matchKey
     version: 1,
     deviceId: "dev-1",
     seq: 1,
+    profile: DEFAULT_PROFILE,
     ...p,
   };
 }
 
 const D = "docs.fetchline.dev";
+const WORK = "work";
 const NOTES: Note[] = [
   note({
     id: "00000000-0000-4000-8000-000000000001",
     domain: D,
+    profile: WORK,
     matchMode: "ignoreQuery",
     matchKey: `${D}/guides/retries`,
     pageTitle: "Retries | Fetchline docs",
@@ -61,6 +64,7 @@ const NOTES: Note[] = [
   note({
     id: "00000000-0000-4000-8000-000000000002",
     domain: D,
+    profile: WORK,
     matchKey: `${D}/guides/timeouts`,
     body: "Timeout defaults are too low\n\n10s connect timeout breaks our upload path on slow links.",
     isTodo: true,
@@ -71,6 +75,7 @@ const NOTES: Note[] = [
   note({
     id: "00000000-0000-4000-8000-000000000003",
     domain: D,
+    profile: WORK,
     matchKey: `${D}/guides/retries`,
     body: "## Check before the release\n\nOur gateway already retries twice. Set maxAttempts: 1 on the billing client.",
     isTodo: true,
@@ -80,6 +85,7 @@ const NOTES: Note[] = [
   note({
     id: "00000000-0000-4000-8000-000000000004",
     domain: D,
+    profile: WORK,
     matchKey: `${D}/guides/streaming`,
     body: "# Streaming retries changed in 3.2\n\nStreaming now retries until the first byte arrives.",
     isTodo: true,
@@ -94,6 +100,7 @@ const NOTES: Note[] = [
   note({
     id: "00000000-0000-4000-8000-000000000005",
     domain: D,
+    profile: WORK,
     matchMode: "domain",
     matchKey: D,
     url: `https://${D}/`,
@@ -104,6 +111,7 @@ const NOTES: Note[] = [
   note({
     id: "00000000-0000-4000-8000-000000000006",
     domain: D,
+    profile: WORK,
     matchMode: "wildcard",
     matchKey: `${D}/migrate/*`,
     body: "# Migration guide gaps\n\nThe section on interceptors skips error mapping entirely.",
@@ -134,6 +142,7 @@ const NOTES: Note[] = [
       domain: i % 2 ? "news.ycombinator.com" : "console.cloudhost.io",
       matchKey: `${i % 2 ? "news.ycombinator.com/item?id=" : "console.cloudhost.io/projects/"}${1000 + i}`,
       body: `# Sample note ${i + 1}\n\nFiller entry to exercise pagination and grouping.`,
+      profile: i % 2 ? DEFAULT_PROFILE : WORK,
       tags: i % 3 === 0 ? ["sample"] : [],
       updatedAt: ago(60 * 24 * (50 + i)),
     }),
@@ -158,6 +167,7 @@ function listNotes(url: URL): Response {
   const domain = q.get("domain");
   const sub = q.get("includeSubdomains") === "true";
   const tags = q.getAll("tags");
+  const profile = q.get("profile");
   const field = ({ updated: "updatedAt", created: "createdAt", remind: "remindAt" } as const)[
     (q.get("dateField") ?? "updated") as "updated" | "created" | "remind"
   ];
@@ -166,6 +176,7 @@ function listNotes(url: URL): Response {
   const now = Date.now();
 
   let rows = NOTES.filter((n) => {
+    if (profile && n.profile !== profile) return false;
     if (deleted === "exclude" && n.deletedAt) return false;
     if (deleted === "only" && !n.deletedAt) return false;
     if (text && !`${n.body} ${n.pageTitle}`.toLowerCase().includes(text)) return false;
@@ -256,6 +267,8 @@ Bun.serve({
         return json({ items: [], total: 0, page: 1, pageSize: 50 });
       if (url.pathname === "/api/domains" || url.pathname === "/api/tags")
         return json({ items: [] });
+      if (url.pathname === "/api/profiles")
+        return json({ items: [{ profile: DEFAULT_PROFILE, count: 0 }] });
       return problem(404, "Not found.");
     }
     if (url.pathname === "/api/notes") return listNotes(url);
@@ -279,7 +292,17 @@ Bun.serve({
       const n = NOTES.find((x) => x.id === m[1]);
       return n ? json(n) : problem(404, "Note not found.");
     }
-    const live = NOTES.filter((n) => !n.deletedAt);
+    if (url.pathname === "/api/profiles") {
+      const counts = new Map<string, number>([[DEFAULT_PROFILE, 0]]);
+      for (const n of NOTES)
+        counts.set(n.profile, (counts.get(n.profile) ?? 0) + (n.deletedAt ? 0 : 1));
+      const names = [...counts.keys()].filter((p) => p !== DEFAULT_PROFILE).sort();
+      return json({
+        items: [DEFAULT_PROFILE, ...names].map((p) => ({ profile: p, count: counts.get(p) ?? 0 })),
+      });
+    }
+    const profile = url.searchParams.get("profile");
+    const live = NOTES.filter((n) => !n.deletedAt && (!profile || n.profile === profile));
     if (url.pathname === "/api/domains")
       return json(
         count(

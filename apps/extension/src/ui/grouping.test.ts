@@ -27,6 +27,7 @@ const mk = (o: Partial<Note> = {}): Note => {
     version: 1,
     deviceId: "d",
     seq: null,
+    profile: "default",
     ...o,
   };
 };

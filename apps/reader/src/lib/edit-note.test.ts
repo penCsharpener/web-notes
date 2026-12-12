@@ -22,6 +22,7 @@ const NOTE: Note = {
   version: 3,
   deviceId: "ext-abc",
   seq: 42,
+  profile: "work",
 };
 
 describe("parseTags", () => {
@@ -86,6 +87,7 @@ describe("buildEditedNote", () => {
       "expiresAt",
       "createdAt",
       "deletedAt",
+      "profile",
       "seq",
     ] as const) {
       expect(n[k]).toEqual(NOTE[k]);
@@ -96,6 +98,11 @@ describe("buildEditedNote", () => {
     const n = buildEditedNote(NOTE, edit, "reader-1", new Date("2026-01-01T00:00:00.000Z"));
     expect(Date.parse(n.updatedAt)).toBe(Date.parse(NOTE.updatedAt) + 1);
   });
+});
+
+test("buildEditedNote keeps the note's profile (a note never moves between profiles)", () => {
+  const n = buildEditedNote(NOTE, { body: "x", tags: [], isTodo: false, isDone: false }, "r");
+  expect(n.profile).toBe("work");
 });
 
 describe("isChanged", () => {

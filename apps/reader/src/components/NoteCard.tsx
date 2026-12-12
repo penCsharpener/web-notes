@@ -1,6 +1,7 @@
 import { deriveTitle, isExpired, type Note, toPlainSnippet } from "@wn/shared";
-import { Bell, BellRing, Hourglass, SquareCheck, TextQuote } from "lucide-react";
+import { Bell, BellRing, Hourglass, SquareCheck, TextQuote, UserRound } from "lucide-react";
 import { cn } from "../lib/cn";
+import { showProfileBadge } from "../lib/profiles";
 import { formatDays, formatShort } from "../lib/time";
 
 /** Address line of a note: the key, or "domain, whole domain" for domain notes. */
@@ -25,11 +26,13 @@ export function NoteCard({
   selected,
   onSelect,
   now,
+  manyProfiles = false,
 }: {
   note: Note;
   selected: boolean;
   onSelect: () => void;
   now: number;
+  manyProfiles?: boolean;
 }) {
   const deleted = note.deletedAt !== null;
   const title = deriveTitle(note);
@@ -38,6 +41,7 @@ export function NoteCard({
   const reminderDue = note.remindAt !== null && Date.parse(note.remindAt) <= now && !note.isDone;
   const expired = isExpired(note.expiresAt, now);
   const tags = note.tags.slice(0, 3);
+  const profile = showProfileBadge(note.profile, manyProfiles) ? note.profile : null;
 
   return (
     <button
@@ -104,8 +108,18 @@ export function NoteCard({
           )}
         </span>
       </div>
-      {tags.length > 0 && (
+      {(tags.length > 0 || profile) && (
         <div className="mt-1 flex flex-wrap gap-1">
+          {profile && (
+            <span
+              title={`Profile: ${profile}`}
+              className="inline-flex items-center gap-1 rounded-full border border-line px-2 text-sm text-faint"
+            >
+              <span className="sr-only">Profile:</span>
+              <UserRound size={12} strokeWidth={2} aria-hidden="true" />
+              {profile}
+            </span>
+          )}
           {tags.map((t) => (
             <span key={t} className="rounded-full bg-surface-2 px-2 text-sm text-muted">
               {t}

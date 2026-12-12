@@ -5,6 +5,7 @@ import {
   type ListNotesResponse,
   type MeResponse,
   type Note,
+  type ProfilesResponse,
   type PushRequest,
   type PushResponse,
   type TagsResponse,
@@ -12,7 +13,7 @@ import {
 import { useToast } from "../components/toast";
 import { getDeviceId } from "../lib/device";
 import { buildEditedNote, type NoteEdit } from "../lib/edit-note";
-import { type Filter, filterToApiQuery } from "../lib/filters";
+import { type Filter, filterToApiQuery, profileQuery } from "../lib/filters";
 import { ApiError, apiGet, apiPost } from "./client";
 
 const NO_RETRY_STATUSES = new Set([400, 404, 410]);
@@ -51,19 +52,39 @@ export function useNote(userId: string, id: string | null, initial?: Note) {
   });
 }
 
-export function useDomains(userId: string) {
+/** Domain counts, limited to one profile when `profile` is set (null = all profiles). */
+export function useDomains(userId: string, profile: string | null) {
   return useQuery({
-    queryKey: ["domains", userId],
-    queryFn: ({ signal }) => apiGet<DomainsResponse>(API_ROUTES.domains, { userId, signal }),
+    queryKey: ["domains", userId, profile],
+    queryFn: ({ signal }) =>
+      apiGet<DomainsResponse>(API_ROUTES.domains, {
+        userId,
+        params: profileQuery(profile),
+        signal,
+      }),
+    placeholderData: keepPreviousData,
     staleTime: 60_000,
     retry,
   });
 }
 
-export function useTags(userId: string) {
+/** Tag counts, limited to one profile when `profile` is set (null = all profiles). */
+export function useTags(userId: string, profile: string | null) {
   return useQuery({
-    queryKey: ["tags", userId],
-    queryFn: ({ signal }) => apiGet<TagsResponse>(API_ROUTES.tags, { userId, signal }),
+    queryKey: ["tags", userId, profile],
+    queryFn: ({ signal }) =>
+      apiGet<TagsResponse>(API_ROUTES.tags, { userId, params: profileQuery(profile), signal }),
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+    retry,
+  });
+}
+
+/** The user's profiles with note counts, "default" first. */
+export function useProfiles(userId: string) {
+  return useQuery({
+    queryKey: ["profiles", userId],
+    queryFn: ({ signal }) => apiGet<ProfilesResponse>(API_ROUTES.profiles, { userId, signal }),
     staleTime: 60_000,
     retry,
   });
@@ -107,6 +128,7 @@ export function useUpdateNote(userId: string) {
       void qc.invalidateQueries({ queryKey: ["notes", userId] });
       void qc.invalidateQueries({ queryKey: ["tags", userId] });
       void qc.invalidateQueries({ queryKey: ["domains", userId] });
+      void qc.invalidateQueries({ queryKey: ["profiles", userId] });
     },
     onError: (e) => {
       if (e instanceof ApiError) {

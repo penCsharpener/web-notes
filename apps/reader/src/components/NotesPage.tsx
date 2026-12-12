@@ -1,7 +1,8 @@
 import { SlidersHorizontal, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNote, useNotes } from "../api/hooks";
+import { useNote, useNotes, useProfiles } from "../api/hooks";
 import { activeFilterCount, type Filter, patchFilter, resetFilters } from "../lib/filters";
+import { hasManyProfiles } from "../lib/profiles";
 import type { ThemePref } from "../lib/theme";
 import { useUrlState } from "../lib/url-state";
 import { AppHeader } from "./AppHeader";
@@ -19,6 +20,7 @@ function summarize(f: Filter): string {
         ? "Active notes"
         : `${f.expiry[0]?.toUpperCase()}${f.expiry.slice(1)} notes`,
   );
+  if (f.profile) parts.push(`profile ${f.profile}`);
   if (f.domain) parts.push(f.domain);
   if (f.todo !== "all") parts.push("to-do");
   if (f.reminder !== "all") parts.push("reminder");
@@ -55,6 +57,7 @@ export function NotesPage({
   const items = notes.data?.items;
   const fromList = items?.find((n) => n.id === noteId);
   const note = useNote(userId, noteId, fromList);
+  const manyProfiles = hasManyProfiles(useProfiles(userId).data?.items);
   const [drawer, setDrawer] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const paneRef = useRef<HTMLDivElement>(null);
@@ -157,6 +160,7 @@ export function NotesPage({
           <NoteList
             query={notes}
             filter={filter}
+            manyProfiles={manyProfiles}
             selectedId={noteId}
             onSelect={(id) => selectNote(id)}
             onSort={(sort) => change({ sort })}
@@ -176,6 +180,7 @@ export function NotesPage({
             userId={userId}
             noteId={noteId}
             query={note}
+            manyProfiles={manyProfiles}
             onBack={() => selectNote(null, { replace: true })}
           />
         </div>

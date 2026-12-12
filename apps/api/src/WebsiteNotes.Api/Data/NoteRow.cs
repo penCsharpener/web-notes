@@ -25,6 +25,7 @@ public sealed class NoteRow
     public int Version { get; set; }
     public string DeviceId { get; set; } = "";
     public long Seq { get; set; }
+    public string Profile { get; set; } = ProfileNames.Default;
     public long TotalCount { get; set; }
 
     public NoteDto ToDto()
@@ -40,7 +41,7 @@ public sealed class NoteRow
             Id = Id, Domain = Domain, MatchMode = MatchMode, MatchKey = MatchKey, Url = Url, PageTitle = PageTitle,
             Body = Body, Tags = Tags, Anchor = anchor, IsTodo = IsTodo, IsDone = IsDone,
             RemindAt = Utc(RemindAt), ExpiresAt = Utc(ExpiresAt), CreatedAt = Utc(CreatedAt), UpdatedAt = Utc(UpdatedAt),
-            DeletedAt = Utc(DeletedAt), Version = Version, DeviceId = DeviceId, Seq = Seq,
+            DeletedAt = Utc(DeletedAt), Version = Version, DeviceId = DeviceId, Seq = Seq, Profile = Profile,
         };
     }
 

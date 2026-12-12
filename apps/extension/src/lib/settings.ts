@@ -1,4 +1,4 @@
-import type { MatchMode, Settings } from "@wn/shared";
+import { DEFAULT_PROFILE, type MatchMode, normalizeProfile, type Settings } from "@wn/shared";
 
 /** Button position as ratios of the viewport (center of the button). */
 export interface ButtonPos {
@@ -16,6 +16,8 @@ export type ExtSettings = Omit<Settings, "globalButtonPosition"> & {
   showAddOnSelection: boolean;
   /** Optional reader address; empty = same as the server URL. */
   readerUrl: string;
+  /** Profile of this browser: new notes get it, only its notes are shown and pulled. */
+  profile: string;
 };
 
 export const SETTINGS_KEY = "wn.settings";
@@ -47,6 +49,7 @@ export function defaultSettings(ids: { userId: string; deviceId: string }): ExtS
     showNoteCount: true,
     showAddOnSelection: true,
     readerUrl: "",
+    profile: DEFAULT_PROFILE,
   };
 }
 
@@ -122,6 +125,8 @@ export function mergeSettings(
     showNoteCount: bool(r.showNoteCount, d.showNoteCount),
     showAddOnSelection: bool(r.showAddOnSelection, d.showAddOnSelection),
     readerUrl: normalizeServerUrl(str(r.readerUrl, d.readerUrl)),
+    // settings stored before profiles existed have none: they belong to "default"
+    profile: (typeof r.profile === "string" && normalizeProfile(r.profile)) || d.profile,
   };
 }
 

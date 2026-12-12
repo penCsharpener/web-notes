@@ -1,12 +1,15 @@
 import {
   API_ROUTES,
   CLIENT_VERSION,
+  type CreateProfileRequest,
+  type CreateProfileResponse,
   HEADER_CLIENT_VERSION,
   HEADER_DEVICE_ID,
   HEADER_USER_ID,
   type HealthResponse,
   type MeResponse,
   type ProblemDetails,
+  type ProfilesResponse,
   type PullResponse,
   type PushRequest,
   type PushResponse,
@@ -35,7 +38,8 @@ export interface ApiConfig {
 /** The sync transport used by the engine; replaced by a fake in tests. */
 export interface SyncApi {
   push(req: PushRequest): Promise<PushResponse>;
-  pull(since: number, limit: number): Promise<PullResponse>;
+  /** Only notes of `profile`; the cursor stays user-global. */
+  pull(since: number, limit: number, profile: string): Promise<PullResponse>;
 }
 
 export const baseUrl = (serverUrl: string): string => serverUrl.replace(/\/+$/, "");
@@ -90,9 +94,26 @@ export function createSyncApi(cfg: ApiConfig): SyncApi {
         method: "POST",
         body: JSON.stringify(req),
       }),
-    pull: (since, limit) =>
-      request<PullResponse>(cfg, `${API_ROUTES.syncPull}?since=${since}&limit=${limit}`),
+    pull: (since, limit, profile) =>
+      request<PullResponse>(
+        cfg,
+        `${API_ROUTES.syncPull}?since=${since}&limit=${limit}&profile=${encodeURIComponent(profile)}`,
+      ),
   };
+}
+
+/** GET /api/profiles: the user's profiles with note counts ("default" is always listed). */
+export function listProfiles(cfg: ApiConfig): Promise<ProfilesResponse> {
+  return request<ProfilesResponse>(cfg, API_ROUTES.profiles);
+}
+
+/** POST /api/profiles (idempotent); `name` must already be normalized. */
+export function createProfile(cfg: ApiConfig, name: string): Promise<CreateProfileResponse> {
+  const body: CreateProfileRequest = { name };
+  return request<CreateProfileResponse>(cfg, API_ROUTES.profiles, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
 }
 
 export interface TestResult {

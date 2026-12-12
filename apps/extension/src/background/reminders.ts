@@ -11,7 +11,8 @@ const isFirefox = (): boolean => typeof chrome.offscreen === "undefined";
 /** Make the set of `reminder:*` alarms equal to the reminders due in the next 30 days. */
 export async function reschedule(): Promise<void> {
   const now = Date.now();
-  const due = await db("notes.reminders", { from: now, to: now + 30 * DAY, limit: 200 });
+  const { profile } = await loadSettings();
+  const due = await db("notes.reminders", { from: now, to: now + 30 * DAY, limit: 200, profile });
   const want = new Map(due.map((r) => [PREFIX + r.id, r.remindAt]));
   const existing = await chrome.alarms.getAll();
   for (const a of existing) {
@@ -28,6 +29,7 @@ export async function fireReminder(id: string): Promise<void> {
   const settings = await loadSettings();
   const note = await db("notes.get", { id });
   if (!note || note.deletedAt || !note.remindAt || !settings.showReminders) return;
+  if (note.profile !== settings.profile) return; // only reminders of this browser's profile
   if (
     Math.abs(Date.now() - Date.parse(note.remindAt)) > 60_000 &&
     Date.parse(note.remindAt) > Date.now()
@@ -58,7 +60,11 @@ async function notify(note: Note): Promise<void> {
 export async function fireMissed(): Promise<void> {
   const settings = await loadSettings();
   if (!settings.showReminders) return;
-  const due = await db("notes.dueUnnotified", { now: Date.now(), lookbackMs: 7 * DAY });
+  const due = await db("notes.dueUnnotified", {
+    now: Date.now(),
+    lookbackMs: 7 * DAY,
+    profile: settings.profile,
+  });
   for (const n of due) await notify(n);
 }
 

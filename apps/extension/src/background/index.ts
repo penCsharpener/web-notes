@@ -1,11 +1,13 @@
+import { DEFAULT_PROFILE } from "@wn/shared";
 import { loadSettings, SETTINGS_KEY } from "../lib/settings.ts";
 import { ensureAlarms, onAlarm } from "./alarms.ts";
+import { notifyChanged } from "./broadcast.ts";
 import { createContextMenus, onContextMenuClicked } from "./context-menus.ts";
 import { db } from "./db-client.ts";
 import { saveDraft, setHooks } from "./notes-service.ts";
 import { fireMissed, NOTIFICATION_PREFIX, openNotePage, reschedule } from "./reminders.ts";
 import { handleMessage } from "./router.ts";
-import { runSync, schedule, setRescheduleHook } from "./sync.ts";
+import { runSync, runSyncAfterCurrent, schedule, setRescheduleHook } from "./sync.ts";
 
 void chrome.storage.session.setAccessLevel?.({ accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS" });
 setHooks({ reminders: { reschedule }, sync: { schedule } });
@@ -99,4 +101,11 @@ chrome.storage.onChanged.addListener((changes, area) => {
     chrome.alarms.create("sync", { periodInMinutes: Number(n.syncIntervalMin) || 5 });
   }
   if (!o || o.showReminders !== n.showReminders) void reschedule().catch(() => {});
+  // Profile switch: tabs re-query (lists are scoped to the active profile), reminders follow the
+  // profile, and the new profile pulls from its own cursor (after a sync still running for the old one).
+  if (o && (o.profile ?? DEFAULT_PROFILE) !== (n.profile ?? DEFAULT_PROFILE)) {
+    notifyChanged(["*"], "sync");
+    void reschedule().catch(() => {});
+    void runSyncAfterCurrent();
+  }
 });

@@ -13,6 +13,7 @@ class FakeServer implements SyncApi {
   seq = 0;
   purgedThrough = 0;
   pushes = 0;
+  pulledProfiles: string[] = [];
   put(n: Note): Note {
     const stored = { ...n, seq: ++this.seq };
     this.notes.set(n.id, stored);
@@ -37,17 +38,21 @@ class FakeServer implements SyncApi {
     });
     return { results, serverTime: new Date().toISOString() };
   }
-  async pull(since: number, limit: number): Promise<PullResponse> {
+  /** Like the real server: only `profile`'s notes; at the end the cursor jumps to the max seq. */
+  async pull(since: number, limit: number, profile: string): Promise<PullResponse> {
+    this.pulledProfiles.push(profile);
     if (since > 0 && since < this.purgedThrough)
       throw new ApiError("cursorExpired", "expired", 410);
     const all = [...this.notes.values()]
-      .filter((n) => (n.seq ?? 0) > since)
+      .filter((n) => (n.seq ?? 0) > since && n.profile === profile)
       .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
     const page = all.slice(0, limit);
+    const hasMore = all.length > limit;
+    const last = page.length ? (page[page.length - 1]?.seq ?? since) : since;
     return {
       notes: page,
-      nextCursor: page.length ? (page[page.length - 1]?.seq ?? since) : since,
-      hasMore: all.length > limit,
+      nextCursor: hasMore ? last : Math.max(last, this.seq),
+      hasMore,
       serverTime: new Date().toISOString(),
     };
   }
@@ -77,24 +82,20 @@ const note = (over: Partial<Note> = {}): Note => {
     version: 1,
     deviceId: "devA",
     seq: null,
+    profile: "default",
     ...over,
   };
 };
 
-function client(server: SyncApi, userId = "u1") {
+function client(server: SyncApi, userId = "u1", profile = "default") {
   const db = bunDb();
   runMigrations(db);
   const repo = new Repo(db);
   const run = <M extends DbMethod>(m: M, p: DbParams[M]) =>
     Promise.resolve(repo.call(m, p) as DbResult[M]);
-  const sync = () =>
-    syncOnce({
-      db: run,
-      api: server,
-      settings: { userId, deviceId: "devA", serverUrl: "http://s" },
-      now: Date.now,
-    });
-  return { repo, sync };
+  const settings = { userId, deviceId: "devA", serverUrl: "http://s", profile };
+  const sync = () => syncOnce({ db: run, api: server, settings, now: Date.now });
+  return { repo, sync, settings };
 }
 
 let server: FakeServer;
@@ -112,7 +113,7 @@ describe("syncOnce", () => {
     expect(server.notes.get(a.id)).toBeDefined();
     expect(c.repo.dirty(10)).toHaveLength(0);
     expect(c.repo.get(a.id)?.seq).toBe(1);
-    expect(c.repo.metaGet("pullCursor")).toBe("1");
+    expect(c.repo.metaGet("pullCursor:default")).toBe("1");
     const again = await c.sync();
     expect(again.sent).toBe(0);
     expect(server.pushes).toBe(1);
@@ -172,12 +173,12 @@ describe("syncOnce", () => {
     const gone = note({ seq: 99 });
     c.repo.put({ note: gone, dirty: false });
     c.repo.metaSet("syncIdentity", "u1|http://s");
-    c.repo.metaSet("pullCursor", "5");
+    c.repo.metaSet("pullCursor:default", "5");
     server.purgedThrough = 50;
     await c.sync();
     expect(c.repo.get(keep.id)).not.toBeNull();
     expect(c.repo.get(gone.id)).toBeNull();
-    expect(c.repo.metaGet("pullCursor")).toBe(String(server.seq));
+    expect(c.repo.metaGet("pullCursor:default")).toBe(String(server.seq));
   });
 
   test("changing identity re-marks all notes dirty and resets the cursor", async () => {
@@ -192,7 +193,7 @@ describe("syncOnce", () => {
     await syncOnce({
       db: run,
       api: other,
-      settings: { userId: "u2", deviceId: "devA", serverUrl: "http://s" },
+      settings: { userId: "u2", deviceId: "devA", serverUrl: "http://s", profile: "default" },
       now: Date.now,
     });
     expect(other.notes.has(a.id)).toBe(true);
@@ -251,25 +252,25 @@ describe("syncOnce", () => {
     const gone = note({ seq: 99 });
     c.repo.put({ note: gone, dirty: false });
     c.repo.metaSet("syncIdentity", "u1|http://s");
-    c.repo.metaSet("pullCursor", "5");
+    c.repo.metaSet("pullCursor:default", "5");
     server.purgedThrough = 50;
     const origPull = server.pull.bind(server);
     let calls = 0;
-    server.pull = async (since, limit) => {
+    server.pull = async (since, limit, profile) => {
       calls++;
       if (calls === 2) throw new ApiError("offline", "dropped"); // after the 410
-      return origPull(since, limit);
+      return origPull(since, limit, profile);
     };
     await expect(c.sync()).rejects.toThrow("dropped");
-    expect(c.repo.metaGet("fullResync")).toBe("1");
+    expect(c.repo.metaGet("fullResync:default")).toBe("1");
     expect(c.repo.get(gone.id)).not.toBeNull();
     server.purgedThrough = 0;
     // cursor is not expired any more, yet the pending flag forces a full resync
-    c.repo.metaSet("pullCursor", String(server.seq));
+    c.repo.metaSet("pullCursor:default", String(server.seq));
     await c.sync();
     expect(c.repo.get(keep.id)).not.toBeNull();
     expect(c.repo.get(gone.id)).toBeNull();
-    expect(c.repo.metaGet("fullResync")).toBe("0");
+    expect(c.repo.metaGet("fullResync:default")).toBe("0");
   });
 
   test("applyRemote aborts when the sync identity changed mid-sync", () => {
@@ -279,10 +280,95 @@ describe("syncOnce", () => {
       c.repo.applyRemote({
         notes: [note({ seq: 1 })],
         cursor: "1",
+        profile: "default",
         expectedIdentity: "u1|http://s",
       }),
     ).toThrow("identity changed");
-    expect(c.repo.metaGet("pullCursor")).toBeNull();
+    expect(c.repo.metaGet("pullCursor:default")).toBeNull();
     expect(c.repo.exportAll()).toHaveLength(0);
+  });
+});
+
+describe("profiles", () => {
+  test("pull passes the active profile and only stores that profile's notes", async () => {
+    server.put(note({ profile: "work" }));
+    const mine = server.put(note());
+    const c = client(server);
+    const out = await c.sync();
+    expect(server.pulledProfiles).toEqual(["default"]);
+    expect(out.received).toBe(1);
+    expect(c.repo.exportAll().map((x) => x.id)).toEqual([mine.id]);
+    // the server moved the cursor past the trailing note of the other profile
+    expect(c.repo.metaGet("pullCursor:default")).toBe(String(server.seq));
+  });
+
+  test("push sends dirty notes of every profile with their own profile", async () => {
+    const c = client(server, "u1", "work");
+    const d = note();
+    const w = note({ profile: "work" });
+    c.repo.put({ note: d, dirty: true });
+    c.repo.put({ note: w, dirty: true });
+    await c.sync();
+    expect(server.notes.get(d.id)?.profile).toBe("default");
+    expect(server.notes.get(w.id)?.profile).toBe("work");
+    expect(c.repo.dirty(10)).toHaveLength(0);
+  });
+
+  test("each profile pulls from its own cursor; switching back catches up", async () => {
+    const c = client(server, "u1", "work");
+    server.put(note({ profile: "work" }));
+    await c.sync();
+    const workCursor = c.repo.metaGet("pullCursor:work");
+    expect(workCursor).toBe(String(server.seq));
+    expect(c.repo.metaGet("pullCursor:default")).toBeNull();
+
+    // switch to default: starts at 0 and gets the default notes written meanwhile
+    const d1 = server.put(note());
+    c.settings.profile = "default";
+    const since: number[] = [];
+    const orig = server.pull.bind(server);
+    server.pull = (s, l, p) => {
+      since.push(s);
+      return orig(s, l, p);
+    };
+    await c.sync();
+    expect(since).toEqual([0]);
+    expect(c.repo.get(d1.id)).not.toBeNull();
+    expect(c.repo.metaGet("pullCursor:work")).toBe(workCursor);
+
+    // back to work: resumes from the work cursor, then sees new work notes
+    const w2 = server.put(note({ profile: "work" }));
+    c.settings.profile = "work";
+    since.length = 0;
+    await c.sync();
+    expect(since).toEqual([Number(workCursor)]);
+    expect(c.repo.get(w2.id)).not.toBeNull();
+    // notes of the other profile stay local
+    expect(c.repo.get(d1.id)).not.toBeNull();
+  });
+
+  test("a 410 full resync only deletes missing notes of the active profile", async () => {
+    const c = client(server, "u1", "work");
+    const goneWork = note({ seq: 98, profile: "work" });
+    const keptDefault = note({ seq: 99 });
+    c.repo.put({ note: goneWork, dirty: false });
+    c.repo.put({ note: keptDefault, dirty: false });
+    c.repo.metaSet("syncIdentity", "u1|http://s");
+    c.repo.metaSet("pullCursor:work", "5");
+    server.purgedThrough = 50;
+    await c.sync();
+    expect(c.repo.get(goneWork.id)).toBeNull();
+    expect(c.repo.get(keptDefault.id)).not.toBeNull();
+    expect(c.repo.metaGet("fullResync:work")).toBe("0");
+  });
+
+  test("changing identity resets the cursors of all profiles", async () => {
+    const c = client(server);
+    c.repo.metaSet("syncIdentity", "u0|http://s");
+    c.repo.metaSet("pullCursor:work", "9");
+    c.repo.metaSet("pullCursor:default", "9");
+    await c.sync();
+    expect(c.repo.metaGet("pullCursor:work")).toBeNull();
+    expect(c.repo.metaGet("pullCursor:default")).toBe(String(server.seq));
   });
 });

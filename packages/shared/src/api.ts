@@ -11,6 +11,7 @@ export const API_ROUTES = {
   note: (id: string) => `/api/notes/${encodeURIComponent(id)}`,
   domains: "/api/domains",
   tags: "/api/tags",
+  profiles: "/api/profiles",
 } as const;
 
 export const HEADER_USER_ID = "X-User-Id";
@@ -87,10 +88,15 @@ export interface PushResponse {
   serverTime: string;
 }
 
-// --- GET /api/sync/pull?since=&limit= ---
+// --- GET /api/sync/pull?since=&limit=&profile= ---
 export interface PullQuery {
   since: number; // >= 0
   limit?: number; // 1..1000, default 500
+  /**
+   * Only notes of this profile. The cursor stays the user-global seq: with hasMore=false nextCursor
+   * jumps to the user's max seq, past trailing notes of other profiles.
+   */
+  profile?: string;
 }
 export interface PullResponse {
   notes: NoteDto[];
@@ -103,7 +109,7 @@ export interface PullResponse {
 export type ListNotesQuery = NoteFilter;
 export type ListNotesResponse = Paged<NoteDto>;
 
-// --- GET /api/domains, /api/tags ---
+// --- GET /api/domains?profile=, /api/tags?profile= ---
 export interface DomainCount {
   domain: string;
   count: number;
@@ -117,4 +123,23 @@ export interface DomainsResponse {
 }
 export interface TagsResponse {
   items: TagCount[];
+}
+
+// --- GET /api/profiles, POST /api/profiles ---
+export interface ProfileCount {
+  profile: string;
+  /** Non-deleted notes. */
+  count: number;
+}
+/** "default" first (count 0 if empty), then created and used profiles by name. */
+export interface ProfilesResponse {
+  items: ProfileCount[];
+}
+export interface CreateProfileRequest {
+  name: string; // must satisfy isValidProfile, else 400
+}
+export interface CreateProfileResponse {
+  profile: string;
+  /** false if the profile already existed (the call is idempotent). */
+  created: boolean;
 }

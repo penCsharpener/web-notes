@@ -80,6 +80,34 @@ describe("defaults and merge", () => {
   });
 });
 
+describe("profile", () => {
+  test("defaults to default, also for settings stored before profiles existed", async () => {
+    expect(defaultSettings(ids).profile).toBe("default");
+    const { profile: _, ...old } = defaultSettings(ids);
+    expect(mergeSettings(old, ids).profile).toBe("default");
+    const area = memoryArea({ [SETTINGS_KEY]: { ...old, serverUrl: "http://h:1" } });
+    const s = await loadSettings(area);
+    expect(s.profile).toBe("default");
+    expect(s.serverUrl).toBe("http://h:1");
+  });
+  test("is normalized; invalid values fall back to default", () => {
+    expect(mergeSettings({ profile: "work" }, ids).profile).toBe("work");
+    expect(mergeSettings({ profile: "  Work Laptop " }, ids).profile).toBe("work-laptop");
+    expect(mergeSettings({ profile: "no/slash" }, ids).profile).toBe("default");
+    expect(mergeSettings({ profile: "" }, ids).profile).toBe("default");
+    expect(mergeSettings({ profile: "x".repeat(51) }, ids).profile).toBe("default");
+    expect(mergeSettings({ profile: 7 }, ids).profile).toBe("default");
+  });
+  test("saveSettings switches the profile and keeps the rest", async () => {
+    const area = memoryArea();
+    const s = await loadSettings(area);
+    const next = await saveSettings({ profile: "private" }, area);
+    expect(next.profile).toBe("private");
+    expect(next.userId).toBe(s.userId);
+    expect((await loadSettings(area)).profile).toBe("private");
+  });
+});
+
 describe("validation helpers", () => {
   test("GUID parsing strips braces and whitespace", () => {
     expect(isGuid(ids.userId)).toBe(true);

@@ -1,5 +1,11 @@
 import { MAX_PUSH_NOTES, type Note, PULL_PAGE_SIZE, type SyncState } from "@wn/shared";
-import type { DbMethod, DbParams, DbResult } from "../db/protocol.ts";
+import {
+  type DbMethod,
+  type DbParams,
+  type DbResult,
+  fullResyncKey,
+  pullCursorKey,
+} from "../db/protocol.ts";
 import { type ExtSettings, loadSettings, SYNC_LOCK_KEY, SYNC_STATE_KEY } from "../lib/settings.ts";
 import { ApiError, createSyncApi, type SyncApi } from "./api-client.ts";
 import { notifyChanged } from "./broadcast.ts";
@@ -9,7 +15,6 @@ const MAX_PUSH_BATCHES = 10;
 /** Serialized-size cap for one push request; the server rejects bigger bodies with 413. */
 export const MAX_PUSH_BYTES = 2 * 1024 * 1024;
 export const TOO_LARGE_ERROR = "Note is too large to sync";
-const FULL_RESYNC_KEY = "fullResync";
 const encoder = new TextEncoder();
 const byteSize = (n: unknown): number => encoder.encode(JSON.stringify(n)).length;
 
@@ -31,7 +36,7 @@ type Db = <M extends DbMethod>(m: M, p: DbParams[M]) => Promise<DbResult[M]>;
 export interface SyncDeps {
   db: Db;
   api: SyncApi;
-  settings: Pick<ExtSettings, "userId" | "deviceId" | "serverUrl">;
+  settings: Pick<ExtSettings, "userId" | "deviceId" | "serverUrl" | "profile">;
   now(): number;
 }
 
@@ -46,12 +51,14 @@ export interface SyncOutcome {
 /**
  * Section 7.4: push dirty notes, then pull. Pure orchestration over injected deps so it can be tested
  * against a fake server. Throws ApiError on transport/server failure (local data is never deleted).
+ * Push sends every dirty note with its own profile; pull only fetches the active profile and keeps
+ * its cursor (and the full-resync flag) per profile.
  */
 export async function syncOnce(d: SyncDeps): Promise<SyncOutcome> {
   const identity = `${d.settings.userId}|${d.settings.serverUrl}`;
   if ((await d.db("meta.get", { key: "syncIdentity" })) !== identity) {
     await d.db("notes.resetForIdentity", { mode: "merge" });
-    await d.db("meta.set", { key: "pullCursor", value: "0" });
+    await d.db("meta.resetSyncCursors", {});
     await d.db("meta.set", { key: "syncIdentity", value: identity });
   }
   const changed = new Set<string>();
@@ -110,22 +117,24 @@ export async function syncOnce(d: SyncDeps): Promise<SyncOutcome> {
     for (const id of r.changedIds) changed.add(id);
   }
 
-  // 2. PULL
-  let full = (await d.db("meta.get", { key: FULL_RESYNC_KEY })) === "1";
+  // 2. PULL (active profile only)
+  const profile = d.settings.profile;
+  const fullKey = fullResyncKey(profile);
+  let full = (await d.db("meta.get", { key: fullKey })) === "1";
   let since = full
     ? 0
-    : Number.parseInt((await d.db("meta.get", { key: "pullCursor" })) ?? "0", 10) || 0;
+    : Number.parseInt((await d.db("meta.get", { key: pullCursorKey(profile) })) ?? "0", 10) || 0;
   const seen: string[] = [];
   for (;;) {
     let resp: Awaited<ReturnType<SyncApi["pull"]>>;
     try {
-      resp = await d.api.pull(since, PULL_PAGE_SIZE);
+      resp = await d.api.pull(since, PULL_PAGE_SIZE, profile);
     } catch (e) {
       if (e instanceof ApiError && e.kind === "cursorExpired" && !full) {
         // FULL RESYNC, persisted until deleteMissing has run so an interruption resumes as full.
         full = true;
         since = 0;
-        await d.db("meta.set", { key: FULL_RESYNC_KEY, value: "1" });
+        await d.db("meta.set", { key: fullKey, value: "1" });
         continue;
       }
       throw e;
@@ -135,6 +144,7 @@ export async function syncOnce(d: SyncDeps): Promise<SyncOutcome> {
     const r = await d.db("notes.applyRemote", {
       notes: resp.notes,
       cursor: String(resp.nextCursor),
+      profile,
       expectedIdentity: identity,
     });
     for (const id of r.changedIds) changed.add(id);
@@ -142,8 +152,8 @@ export async function syncOnce(d: SyncDeps): Promise<SyncOutcome> {
     if (!resp.hasMore) break;
   }
   if (full) {
-    const del = await d.db("notes.deleteMissing", { keepIds: seen });
-    await d.db("meta.set", { key: FULL_RESYNC_KEY, value: "0" });
+    const del = await d.db("notes.deleteMissing", { keepIds: seen, profile });
+    await d.db("meta.set", { key: fullKey, value: "0" });
     if (del.count) changed.add("*"); // rows vanished; listeners re-query everything
   }
   return { changedIds: [...changed], sent, received, pushError };
@@ -206,6 +216,12 @@ export async function withSyncPaused<T>(fn: () => Promise<T>): Promise<T> {
 
 export const LOCK_STALE_MS = 120_000;
 export const MANUAL_LOCK_BREAK_MS = 30_000;
+
+/** Like runSync, but when a sync is in flight (e.g. for the previous profile) run another one after it. */
+export async function runSyncAfterCurrent(): Promise<SyncState> {
+  if (running) await running.catch(() => undefined);
+  return runSync();
+}
 
 export function runSync(manual = false): Promise<SyncState> {
   if (running) return running;

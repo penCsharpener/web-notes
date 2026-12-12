@@ -36,6 +36,7 @@ export interface Note {
   version: number; // >= 1, +1 on every local edit
   deviceId: string; // device that made the last edit ("server" for server cleanup)
   seq: number | null; // server sequence of the last known server state (null = never synced)
+  profile: string; // profile the note belongs to (see isValidProfile), "default" for old notes
 }
 
 /** Payload for create/update from UI. Missing id = create. */
@@ -52,6 +53,7 @@ export interface NoteDraft {
   isDone: boolean;
   remindAt: string | null;
   expiresAt: string | null;
+  profile?: string; // missing = the creating browser's profile / DEFAULT_PROFILE
 }
 
 export type TodoFilter = "all" | "only" | "open" | "done";
@@ -81,6 +83,7 @@ export interface NoteFilter {
   sort?: SortOrder; // default "updated_desc" ("relevance" only valid with q)
   page?: number; // 1-based, default 1
   pageSize?: number; // default 50, max 200
+  profile?: string; // single profile; missing = all profiles
 }
 
 export interface Paged<T> {

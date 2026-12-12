@@ -57,7 +57,15 @@ public sealed class ApiFixture : IAsyncLifetime
     // ---- helpers ----
     public static JsonObject Note(Guid? id = null, string? body = "hello", DateTime? updatedAt = null, int version = 1,
         string deviceId = "dev-a", string domain = "example.com", string[]? tags = null, string matchKey = "example.com/docs",
-        string matchMode = "exact") => new()
+        string matchMode = "exact", string? profile = null)
+    {
+        var n = NoteWithoutProfile(id, body, updatedAt, version, deviceId, domain, tags, matchKey, matchMode);
+        if (profile is not null) n["profile"] = profile;
+        return n;
+    }
+
+    private static JsonObject NoteWithoutProfile(Guid? id, string? body, DateTime? updatedAt, int version,
+        string deviceId, string domain, string[]? tags, string matchKey, string matchMode) => new()
     {
         ["id"] = (id ?? Guid.NewGuid()).ToString(),
         ["domain"] = domain,

@@ -363,6 +363,7 @@ export interface Note {
   version: number; // >= 1, +1 on every local edit
   deviceId: string; // device that made the last edit ("server" for server cleanup)
   seq: number | null; // server sequence of the last known server state (null = never synced)
+  profile: string; // profile the note belongs to (see isValidProfile), "default" for old notes
 }
 
 /** Payload for create/update from UI. Missing id = create. */
@@ -379,6 +380,7 @@ export interface NoteDraft {
   isDone: boolean;
   remindAt: string | null;
   expiresAt: string | null;
+  profile?: string; // missing = the creating browser's profile / DEFAULT_PROFILE
 }
 
 export type TodoFilter = "all" | "only" | "open" | "done";
@@ -408,6 +410,7 @@ export interface NoteFilter {
   sort?: SortOrder; // default "updated_desc" ("relevance" only valid with q)
   page?: number; // 1-based, default 1
   pageSize?: number; // default 50, max 200
+  profile?: string; // single profile; missing = all profiles
 }
 
 export interface Paged<T> {
@@ -603,6 +606,25 @@ CREATE INDEX ix_notes_tags                ON notes USING gin (tags);
 CREATE INDEX ix_notes_expiry              ON notes (expires_at) WHERE deleted_at IS NULL AND expires_at IS NOT NULL;
 CREATE INDEX ix_notes_tombstones          ON notes (deleted_at) WHERE deleted_at IS NOT NULL;
 ```
+`0005_notes_title_trgm.sql` adds `ix_notes_title_trgm` (gin trigram on `page_title`).
+
+`0006_profiles.sql` (profiles: one user, several browsers, e.g. `work` and `private`; every note belongs to exactly one profile)
+
+```sql
+ALTER TABLE notes ADD COLUMN IF NOT EXISTS profile text NOT NULL DEFAULT 'default'
+  CONSTRAINT ck_notes_profile_len CHECK (char_length(profile) BETWEEN 1 AND 50);
+CREATE INDEX IF NOT EXISTS ix_notes_user_profile_seq     ON notes (user_id, profile, seq);              -- filtered pull
+CREATE INDEX IF NOT EXISTS ix_notes_user_profile_updated ON notes (user_id, profile, updated_at DESC);  -- filtered list
+CREATE TABLE IF NOT EXISTS profiles (
+  user_id    uuid        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name       text        NOT NULL CHECK (char_length(name) BETWEEN 1 AND 50),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, name)
+);
+-- plus a backfill of profiles from the distinct note profiles
+```
+Profile names: lowercase letters, digits, `_` and `-` (tag character set, `^[\p{Ll}\p{Lo}\p{N}_-]+$`), 1..50 chars (`isValidProfile` / `normalizeProfile` in `packages/shared/src/profile.ts`, `ProfileNames` in the API). Existing notes and notes pushed without `profile` (old clients) get `default`. `profiles` holds explicitly created profiles; every push that applies a note also registers its profile there, so a profile exists before and after it has notes. Deleting or renaming profiles is not supported.
+
 Text search config `'simple'`: works for any language (no stemming). Naming rule for future migrations: `NNNN_snake_case.sql`. Never edit a script that has already shipped.
 
 ---
@@ -1135,7 +1157,8 @@ The algorithm is in section 7.
       "updatedAt": "2026-12-11T10:05:00.000Z",
       "deletedAt": null,
       "version": 3,
-      "deviceId": "6f1c..."
+      "deviceId": "6f1c...",
+      "profile": "work"
     }
   ]
 }
@@ -1168,8 +1191,9 @@ Push rules:
 
 - The envelope validation (400) covers only: header present, `notes.length` between 1 and 200, `deviceId` non-empty, and a JSON body of at most 10 MB.
 - Problems in individual notes produce `rejected`, so one bad note never blocks the rest.
+- `profile` missing, `null` or `""` means `default` (old clients); an invalid name is `rejected` (`profile: ...`). The profile is part of the LWW-replaced state like every other field; every applied note registers its profile in `profiles`.
 
-**Pull.** `GET /api/sync/pull?since=1188&limit=500`. `since` is at least 0. `limit` is 1..1000, default 500.
+**Pull.** `GET /api/sync/pull?since=1188&limit=500&profile=work`. `since` is at least 0. `limit` is 1..1000, default 500. `profile` is optional (missing or empty = all profiles; invalid name = 400); a browser pulls only its own profile.
 
 ```json
 {
@@ -1181,6 +1205,7 @@ Push rules:
 ```
 
 - `nextCursor` = the seq of the last returned note, or `since` if none were returned.
+- With `profile`, `since`/`nextCursor` stay the user-global seq. When `hasMore` is false, `nextCursor` = max(that value, the user's highest seq in the same snapshot), so the cursor moves past trailing notes of other profiles instead of staying behind them until they are purged (which would cause a needless 410). Safe because all writes of one user run under the per-user advisory lock, so committed seqs of a user always form a prefix. The 410 check below is user-global, also with `profile`.
 - Notes are ordered by seq ascending and include tombstones.
 - 410 when `since > 0 AND since < users.purged_through_seq`:
 
@@ -1352,16 +1377,18 @@ A missing or unparsable header gives a 400 problem response (FastEndpoints bindi
 
 ### 8.4 Endpoints
 
-| Method and route      | Request                                                                 | Response                                                                                              | Notes                                                        |
-| --------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `GET /api/health`     | none                                                                    | 200 `{status:"ok", db:"ok", version:"0.2.0", serverTime}`; 503 `{status:"degraded", db:"error", ...}` | `SELECT 1` with a 2 s timeout. No header.                    |
-| `GET /api/me`         | header                                                                  | 200 `{userId, createdAt, lastSeenAt, noteCount, deletedCount, maxSeq}`; 404 problem                   | Used by the reader gate and the extension's test connection. |
-| `POST /api/sync/push` | `PushRequest {UserId, DeviceId, Notes: NoteDto[]}`                      | `PushResponse {Results: PushResult[], ServerTime}`                                                    | Section 7.                                                   |
-| `GET /api/sync/pull`  | `PullRequest {UserId, Since, Limit=500}`                                | `PullResponse {Notes, NextCursor, HasMore, ServerTime}`; 410                                          | `limit+1` trick for `hasMore`.                               |
-| `GET /api/notes`      | `ListNotesRequest` (NoteFilter fields as query params; `tags` repeated) | `Paged<NoteDto>`                                                                                      | Reader.                                                      |
-| `GET /api/notes/{id}` | `{UserId, Id}`                                                          | `NoteDto` or 404                                                                                      | Includes tombstones.                                         |
-| `GET /api/domains`    | header                                                                  | `{items: [{domain, count}]}`                                                                          | Non-deleted notes only.                                      |
-| `GET /api/tags`       | header                                                                  | `{items: [{tag, count}]}`                                                                             | Non-deleted notes only.                                      |
+| Method and route      | Request                                                                                            | Response                                                                                              | Notes                                                                                                                                                                                                 |
+| --------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/health`     | none                                                                                               | 200 `{status:"ok", db:"ok", version:"0.2.0", serverTime}`; 503 `{status:"degraded", db:"error", ...}` | `SELECT 1` with a 2 s timeout. No header.                                                                                                                                                             |
+| `GET /api/me`         | header                                                                                             | 200 `{userId, createdAt, lastSeenAt, noteCount, deletedCount, maxSeq}`; 404 problem                   | Used by the reader gate and the extension's test connection.                                                                                                                                          |
+| `POST /api/sync/push` | `PushRequest {UserId, DeviceId, Notes: NoteDto[]}`                                                 | `PushResponse {Results: PushResult[], ServerTime}`                                                    | Section 7.                                                                                                                                                                                            |
+| `GET /api/sync/pull`  | `PullRequest {UserId, Since, Limit=500, Profile?}`                                                 | `PullResponse {Notes, NextCursor, HasMore, ServerTime}`; 410                                          | `limit+1` trick for `hasMore`; profile cursor rules in 7.2.                                                                                                                                           |
+| `GET /api/notes`      | `ListNotesRequest` (NoteFilter fields as query params; `tags` repeated; optional single `profile`) | `Paged<NoteDto>`                                                                                      | Reader. No `profile` = all profiles.                                                                                                                                                                  |
+| `GET /api/notes/{id}` | `{UserId, Id}`                                                                                     | `NoteDto` or 404                                                                                      | Includes tombstones.                                                                                                                                                                                  |
+| `GET /api/domains`    | header, optional `profile`                                                                         | `{items: [{domain, count}]}`                                                                          | Non-deleted notes only.                                                                                                                                                                               |
+| `GET /api/tags`       | header, optional `profile`                                                                         | `{items: [{tag, count}]}`                                                                             | Non-deleted notes only.                                                                                                                                                                               |
+| `GET /api/profiles`   | header                                                                                             | `{items: [{profile, count}]}`                                                                         | Always contains `default` (count 0 if empty), all rows of `profiles` and all profiles of non-deleted notes; `default` first, then by name. `count` = non-deleted notes. Unknown user: only `default`. |
+| `POST /api/profiles`  | header, body `{name}`                                                                              | 200 `{profile, created}`; 400 problem for an invalid name                                             | Idempotent (`created:false` if it existed); creates the user row if missing.                                                                                                                          |
 
 **NoteDto (C#):**
 
@@ -1374,33 +1401,36 @@ public sealed class NoteDto {
   public DateTime? RemindAt { get; set; } public DateTime? ExpiresAt { get; set; }
   public DateTime CreatedAt { get; set; } public DateTime UpdatedAt { get; set; } public DateTime? DeletedAt { get; set; }
   public int Version { get; set; } public string DeviceId { get; set; } = ""; public long? Seq { get; set; }
+  public string Profile { get; set; } = "default";
 }
 ```
 All DateTimes are UTC (`DateTimeKind.Utc`). Npgsql returns UTC for `timestamptz`; incoming values are converted with `ToUniversalTime()`. The anchor is written as `anchor?.GetRawText()` and read as `anchor::text AS anchor_json`, then parsed with `JsonDocument.Parse(...).RootElement.Clone()`.
 
 **Per-note validation** (`NoteValidation.Validate(NoteDto) -> string?`):
 
-| Field       | Rule                                                                                       |
-| ----------- | ------------------------------------------------------------------------------------------ |
-| `Id`        | not empty                                                                                  |
-| `MatchMode` | one of the five modes                                                                      |
-| `MatchKey`  | 1..2048 chars, no whitespace                                                               |
-| `Domain`    | 1..253 chars, regex `^(\*\|[a-z0-9.-]+)$`                                                  |
-| `Url`       | 1..4096 chars                                                                              |
-| `PageTitle` | at most 300 chars                                                                          |
-| `Body`      | at most 200000 chars                                                                       |
-| `Tags`      | at most 20 tags; each 1..50 chars, regex `^[\p{Ll}\p{Lo}\p{N}_-]+$`                        |
-| `Anchor`    | null, or an object with `quote.exact` as a string of 1..2000 chars; raw JSON at most 10 KB |
-| `Version`   | at least 1                                                                                 |
-| `CreatedAt` | at most `UpdatedAt`                                                                        |
-| `DeviceId`  | 1..64 chars                                                                                |
+| Field       | Rule                                                                                          |
+| ----------- | --------------------------------------------------------------------------------------------- |
+| `Id`        | not empty                                                                                     |
+| `MatchMode` | one of the five modes                                                                         |
+| `MatchKey`  | 1..2048 chars, no whitespace                                                                  |
+| `Domain`    | 1..253 chars, regex `^(\*\|[a-z0-9.-]+)$`                                                     |
+| `Url`       | 1..4096 chars                                                                                 |
+| `PageTitle` | at most 300 chars                                                                             |
+| `Body`      | at most 200000 chars                                                                          |
+| `Tags`      | at most 20 tags; each 1..50 chars, regex `^[\p{Ll}\p{Lo}\p{N}_-]+$`                           |
+| `Anchor`    | null, or an object with `quote.exact` as a string of 1..2000 chars; raw JSON at most 10 KB    |
+| `Version`   | at least 1                                                                                    |
+| `CreatedAt` | at most `UpdatedAt`                                                                           |
+| `DeviceId`  | 1..64 chars                                                                                   |
+| `Profile`   | 1..50 chars, regex `^[\p{Ll}\p{Lo}\p{N}_-]+$` (missing/empty was already mapped to `default`) |
 
 **ListNotesRequest validation:**
 
 - the enum strings for `todo`, `reminder`, `expiry`, `deleted`, `sort` and `dateField` must be in their sets;
 - `page` at least 1; `pageSize` 1..200;
 - `sort=relevance` requires `q`;
-- `from < to` when both are given.
+- `from < to` when both are given;
+- `profile`, when given and not empty, must be a valid profile name (same for pull, domains and tags).
 
 ### 8.5 Dapper query sketches
 

@@ -25,10 +25,15 @@ export function normalizeTags(tags: string[]): string[] {
   return out;
 }
 
+/** Notes of the active profile that match `url`, most specific first. */
 export async function forUrl(url: string): Promise<Note[]> {
   const n = normalizeUrl(url);
   if (!n) return [];
-  const candidates = await db("notes.candidates", { domains: candidateDomains(n.hostname) });
+  const { profile } = await loadSettings();
+  const candidates = await db("notes.candidates", {
+    domains: candidateDomains(n.hostname),
+    profile,
+  });
   return sortBySpecificity(candidates.filter((c) => matches(c, url)));
 }
 
@@ -86,6 +91,8 @@ export async function saveDraft(draft: NoteDraft): Promise<Note> {
     const iso = new Date(now).toISOString();
     note = {
       ...base,
+      // a note's profile is fixed at creation (edits above keep prev.profile)
+      profile: settings.profile,
       id: draft.id ?? crypto.randomUUID(),
       createdAt: iso,
       updatedAt: iso,
@@ -136,9 +143,12 @@ export async function undeleteNote(id: string): Promise<Note | null> {
   return note;
 }
 
+/** Tombstones every note of the active profile (notes of other profiles are left alone). */
 export async function deleteAll(): Promise<number> {
-  const all = (await db("notes.exportAll", {})).filter((n) => !n.deletedAt);
   const settings = await loadSettings();
+  const all = (await db("notes.exportAll", {})).filter(
+    (n) => !n.deletedAt && n.profile === settings.profile,
+  );
   const now = Date.now();
   for (const prev of all) {
     const at = new Date(Math.max(now, Date.parse(prev.updatedAt) + 1)).toISOString();
@@ -169,8 +179,9 @@ export async function importNotes(
   let imported = 0;
   let rejected = 0;
   const ids: string[] = [];
+  const { profile } = await loadSettings();
   for (const entry of notes) {
-    const raw = validateImportedNote(entry);
+    const raw = validateImportedNote(entry, profile);
     if (!raw) {
       rejected++;
       continue;

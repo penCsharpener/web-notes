@@ -8,7 +8,7 @@ public static class ListNotesSqlBuilder
 {
     public const string Columns = """
         n.id, n.domain, n.match_mode, n.match_key, n.url, n.page_title, n.body, n.tags, n.is_todo, n.is_done,
-        n.remind_at, n.expires_at, n.created_at, n.updated_at, n.deleted_at, n.version, n.device_id, n.seq
+        n.remind_at, n.expires_at, n.created_at, n.updated_at, n.deleted_at, n.version, n.device_id, n.seq, n.profile
         """;
 
     public sealed record Built(string Where, string OrderBy, DynamicParameters Parameters);
@@ -27,6 +27,11 @@ public static class ListNotesSqlBuilder
             case "only": w.Append(" AND n.deleted_at IS NOT NULL"); break;
         }
 
+        if (!string.IsNullOrEmpty(r.Profile))
+        {
+            p.Add("Profile", r.Profile);
+            w.Append(" AND n.profile = @Profile");
+        }
         if (!string.IsNullOrWhiteSpace(r.Domain))
         {
             p.Add("Domain", r.Domain.Trim().ToLowerInvariant());

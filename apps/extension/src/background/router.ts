@@ -1,8 +1,8 @@
-import type { Note } from "@wn/shared";
+import { type Note, normalizeProfile } from "@wn/shared";
 import type { Requests, RequestType, Response } from "../lib/messages.ts";
 import { loadSettings, normalizeServerUrl, parseGuid, saveSettings } from "../lib/settings.ts";
 import { isHttpUrl } from "../lib/url-safe.ts";
-import { testConnection } from "./api-client.ts";
+import { type ApiConfig, createProfile, listProfiles, testConnection } from "./api-client.ts";
 import { notifyChanged } from "./broadcast.ts";
 import { db } from "./db-client.ts";
 import {
@@ -26,12 +26,23 @@ export const PRIVILEGED: ReadonlySet<string> = new Set([
   "notes.import",
   "notes.deleteAll",
   "account.switch",
+  "profiles.list",
+  "profiles.create",
 ]);
 
 export function isExtensionPage(sender: chrome.runtime.MessageSender): boolean {
   const base = chrome.runtime.getURL("");
   return typeof sender.url === "string" && sender.url.startsWith(base);
 }
+
+async function apiConfig(serverUrl?: string): Promise<ApiConfig> {
+  const s = await loadSettings();
+  const url = normalizeServerUrl(serverUrl ?? s.serverUrl);
+  if (!url) throw new Error("Enter a server URL first.");
+  return { serverUrl: url, userId: s.userId, deviceId: s.deviceId };
+}
+
+const activeProfile = async (): Promise<string> => (await loadSettings()).profile;
 
 const handlers: { [T in RequestType]: Handler<T> } = {
   "notes.forUrl": async ({ url }) => ({ notes: await forUrl(url) }),
@@ -42,9 +53,13 @@ const handlers: { [T in RequestType]: Handler<T> } = {
     return { ok: true };
   },
   "notes.undelete": async ({ id }) => ({ note: await undeleteNote(id) }),
-  "notes.search": ({ filter }) => db("notes.search", { filter, now: Date.now() }),
-  "notes.domains": async () => ({ items: await db("notes.domains", {}) }),
-  "notes.tags": async () => ({ items: await db("notes.tags", {}) }),
+  // lists only ever show the active profile
+  "notes.search": async ({ filter }) =>
+    db("notes.search", { filter: { ...filter, profile: await activeProfile() }, now: Date.now() }),
+  "notes.domains": async () => ({
+    items: await db("notes.domains", { profile: await activeProfile() }),
+  }),
+  "notes.tags": async () => ({ items: await db("notes.tags", { profile: await activeProfile() }) }),
   "notes.import": ({ notes }) => importNotes(notes),
   "notes.export": async () => ({ notes: await db("notes.exportAll", {}) }),
   "notes.deleteAll": async () => ({ count: await deleteAll() }),
@@ -68,12 +83,20 @@ const handlers: { [T in RequestType]: Handler<T> } = {
         await db("notes.resetForIdentity", { mode: "discard" });
         await db("meta.set", { key: "syncIdentity", value: `${id}|${s.serverUrl}` });
       }
-      await db("meta.set", { key: "pullCursor", value: "0" });
-      await db("meta.set", { key: "fullResync", value: "0" });
+      await db("meta.resetSyncCursors", {});
       await saveSettings({ userId: id });
     });
     notifyChanged([], "sync");
     return { ok: true };
+  },
+  "profiles.list": async ({ serverUrl }) => {
+    const r = await listProfiles(await apiConfig(serverUrl));
+    return { items: Array.isArray(r?.items) ? r.items : [] };
+  },
+  "profiles.create": async ({ name, serverUrl }) => {
+    const n = normalizeProfile(name);
+    if (!n) throw new Error("Use 1 to 50 lowercase letters, digits, - or _.");
+    return createProfile(await apiConfig(serverUrl), n);
   },
   "tab.setBadge": async ({ count }, sender) => {
     const tabId = sender.tab?.id;
@@ -129,9 +152,13 @@ const handlers: { [T in RequestType]: Handler<T> } = {
       version: 1,
       deviceId: s.deviceId,
       seq: null,
+      profile: s.profile,
     };
     await db("notes.put", { note, dirty: false });
-    const res = await db("notes.search", { filter: { domain: "debug.local" }, now: Date.now() });
+    const res = await db("notes.search", {
+      filter: { domain: "debug.local", profile: s.profile },
+      now: Date.now(),
+    });
     return { count: res.total, id: note.id };
   },
 };

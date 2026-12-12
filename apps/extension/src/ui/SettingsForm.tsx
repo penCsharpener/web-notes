@@ -1,8 +1,11 @@
 import {
   CLIENT_VERSION,
+  DEFAULT_PROFILE,
   formatRelativeTime,
   type MatchMode,
   type Note,
+  normalizeProfile,
+  type ProfileCount,
   type SyncState,
 } from "@wn/shared";
 import { Check, Copy, ExternalLink, RefreshCw, TriangleAlert, X } from "lucide-react";
@@ -51,6 +54,8 @@ const INTERVALS = [
 export function SettingsForm(p: SettingsFormProps) {
   const { settings } = p;
   const syncRef = useRef<HTMLInputElement>(null);
+  // bumped after a successful connection test so the profile list reloads
+  const [connected, setConnected] = useState(0);
   useEffect(() => {
     if (p.focusSync) syncRef.current?.focus();
   }, [p.focusSync]);
@@ -58,7 +63,8 @@ export function SettingsForm(p: SettingsFormProps) {
   return (
     <div className="wn-set">
       <SyncIdSection {...p} />
-      <ServerSection {...p} inputRef={syncRef} />
+      <ServerSection {...p} inputRef={syncRef} onConnected={() => setConnected((c) => c + 1)} />
+      {p.variant === "page" && <ProfileSection {...p} reloadKey={connected} />}
       <SyncSection {...p} />
       <ButtonSection {...p} />
       <Section title="Appearance">
@@ -85,7 +91,10 @@ export function SettingsForm(p: SettingsFormProps) {
           className="wn-sh-foot"
           style={{ margin: "0 -16px -16px", borderTop: "1px solid var(--wn-line)" }}
         >
-          <span>Website Notes {CLIENT_VERSION}</span>
+          <span>
+            Website Notes {CLIENT_VERSION}
+            {settings.profile !== DEFAULT_PROFILE && ` · Profile: ${settings.profile}`}
+          </span>
           <button type="button" className="wn-link" onClick={() => void rpc("ui.openOptions", {})}>
             All settings{" "}
             <ExternalLink
@@ -239,7 +248,11 @@ function ServerSection({
   onPatch,
   variant,
   inputRef,
-}: SettingsFormProps & { inputRef: React.RefObject<HTMLInputElement | null> }) {
+  onConnected,
+}: SettingsFormProps & {
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  onConnected: () => void;
+}) {
   const [url, setUrl] = useState(settings.serverUrl);
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<
@@ -265,6 +278,7 @@ function ServerSection({
         ];
         bits.push(r.userKnown ? "ID known." : "ID new on server.");
         setResult({ ok: true, text: bits.join(" ") });
+        onConnected();
       } else
         setResult({
           ok: false,
@@ -347,6 +361,168 @@ function ServerSection({
           </div>
         </>
       )}
+    </Section>
+  );
+}
+
+// --- Profile (page) --------------------------------------------------------------------------
+const NEW_PROFILE = "+new"; // "+" never occurs in a profile name
+const PROFILE_RULE = "Use 1 to 50 lowercase letters, digits, - or _.";
+
+/** Server list plus the configured profile (even when the server does not list it or is offline). */
+export function profileOptions(items: ProfileCount[] | null, current: string): ProfileCount[] {
+  const out = [...(items ?? [])];
+  if (!out.some((x) => x.profile === current)) out.unshift({ profile: current, count: -1 });
+  return out;
+}
+
+function ProfileSection({
+  settings,
+  onPatch,
+  notify,
+  reloadKey,
+}: SettingsFormProps & { reloadKey: number }) {
+  const [items, setItems] = useState<ProfileCount[] | null>(null);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const { serverUrl, profile } = settings;
+
+  // reloadKey: reload after a successful "Test connection"
+  useEffect(() => {
+    if (!serverUrl) {
+      setItems(null);
+      setLoadErr(null);
+      return;
+    }
+    let live = true;
+    rpc("profiles.list", { serverUrl })
+      .then((r) => {
+        if (!live) return;
+        setItems(r.items);
+        setLoadErr(null);
+      })
+      .catch(() => {
+        if (live)
+          setLoadErr("Could not load the profiles from the server. You can keep using this one.");
+      });
+    return () => {
+      live = false;
+    };
+  }, [serverUrl, reloadKey]);
+
+  const create = async () => {
+    const n = normalizeProfile(name);
+    if (!n) {
+      setErr(PROFILE_RULE);
+      return;
+    }
+    setErr(null);
+    if (serverUrl) {
+      setBusy(true);
+      try {
+        const r = await rpc("profiles.create", { name: n, serverUrl });
+        setItems((cur) =>
+          cur && !cur.some((x) => x.profile === r.profile)
+            ? [...cur, { profile: r.profile, count: 0 }]
+            : cur,
+        );
+      } catch (e) {
+        setErr(
+          `Could not create the profile: ${e instanceof Error ? e.message : "the server did not answer."}`,
+        );
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
+    // without a server the profile only exists here until its first note syncs
+    setAdding(false);
+    setName("");
+    if (n !== profile) {
+      onPatch({ profile: n });
+      notify(`Switched to profile ${n}`);
+    }
+  };
+
+  return (
+    <Section title="Profile">
+      <label className="wn-label" htmlFor="wn-profile" style={{ margin: 0 }}>
+        Profile of this browser
+      </label>
+      <Select
+        id="wn-profile"
+        value={adding ? NEW_PROFILE : profile}
+        onChange={(e) => {
+          const v = e.target.value;
+          setErr(null);
+          if (v === NEW_PROFILE) {
+            setAdding(true);
+            return;
+          }
+          setAdding(false);
+          if (v !== profile) {
+            onPatch({ profile: v });
+            notify(`Switched to profile ${v}`);
+          }
+        }}
+      >
+        {profileOptions(items, profile).map((x) => (
+          <option key={x.profile} value={x.profile}>
+            {x.count >= 0 ? `${x.profile} (${x.count})` : x.profile}
+          </option>
+        ))}
+        <option value={NEW_PROFILE}>New profile…</option>
+      </Select>
+      {adding && (
+        <div className="wn-inrow">
+          <input
+            className={`wn-input ${err ? "invalid" : ""}`}
+            placeholder="e.g. work"
+            aria-label="New profile name"
+            aria-invalid={!!err}
+            spellCheck={false}
+            maxLength={60}
+            // biome-ignore lint/a11y/noAutofocus: the field appears on an explicit "New profile…" choice
+            autoFocus
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+              setErr(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void create();
+              else if (e.key === "Escape") {
+                setAdding(false);
+                setErr(null);
+              }
+            }}
+          />
+          <Button variant="secondary" disabled={busy || !name.trim()} onClick={() => void create()}>
+            {busy ? "Creating…" : "Create"}
+          </Button>
+          <Button
+            onClick={() => {
+              setAdding(false);
+              setErr(null);
+              setName("");
+            }}
+          >
+            Cancel
+          </Button>
+        </div>
+      )}
+      {err && (
+        <div className="wn-bad wn-sm" role="status">
+          <TriangleAlert size={16} strokeWidth={1.75} aria-hidden="true" /> {err}
+        </div>
+      )}
+      {loadErr && <div className="wn-sm wn-muted">{loadErr}</div>}
+      <div className="wn-sm wn-muted">
+        Notes of other profiles stay on the server and are not synced to this browser.
+      </div>
     </Section>
   );
 }
@@ -664,7 +840,7 @@ function DataSection({ notify }: SettingsFormProps) {
       <div className="wn-danger-zone">
         <b>Delete all local notes</b>
         <div className="wn-sm wn-muted">
-          This marks every note as deleted. The deletion syncs to your server.
+          This marks every note of this profile as deleted. The deletion syncs to your server.
         </div>
         {!danger ? (
           <div>

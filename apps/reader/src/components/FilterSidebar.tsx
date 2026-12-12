@@ -1,6 +1,6 @@
 import { type DateRangePresetId, dateRangePreset } from "@wn/shared";
 import { useMemo, useState } from "react";
-import { useDomains, useTags } from "../api/hooks";
+import { useDomains, useProfiles, useTags } from "../api/hooks";
 import { cn } from "../lib/cn";
 import {
   type Filter,
@@ -11,6 +11,7 @@ import {
   localDateToIsoEnd,
   resetFilters,
 } from "../lib/filters";
+import { profileEntries, showProfileSection } from "../lib/profiles";
 import { DebouncedInput } from "./DebouncedInput";
 import { Button, Checkbox, Segmented, Select } from "./ui";
 
@@ -36,8 +37,9 @@ export function FilterSidebar({
   onChange: (patch: Partial<Filter>) => void;
   onReset: (next: Filter) => void;
 }) {
-  const domains = useDomains(userId);
-  const tags = useTags(userId);
+  const profiles = useProfiles(userId);
+  const domains = useDomains(userId, filter.profile);
+  const tags = useTags(userId, filter.profile);
   const [domainQuery, setDomainQuery] = useState("");
   const [showAllDomains, setShowAllDomains] = useState(false);
 
@@ -61,6 +63,30 @@ export function FilterSidebar({
 
   return (
     <div className="flex flex-col gap-5 px-4 py-5">
+      {showProfileSection(profiles.data?.items, filter.profile) && (
+        <Section title="Profile">
+          <Checkbox
+            checked={filter.profile === null}
+            count={profiles.data?.items.reduce((sum, p) => sum + p.count, 0)}
+            onChange={() => {
+              if (filter.profile !== null) onChange({ profile: null });
+            }}
+          >
+            All profiles
+          </Checkbox>
+          {profileEntries(profiles.data?.items, filter.profile).map((p) => (
+            <Checkbox
+              key={p.profile}
+              checked={filter.profile === p.profile}
+              count={p.count}
+              onChange={(on) => onChange({ profile: on ? p.profile : null })}
+            >
+              <span title={p.profile}>{p.profile}</span>
+            </Checkbox>
+          ))}
+        </Section>
+      )}
+
       <Section title="Domain">
         {allDomains.length > DOMAINS_SHOWN && (
           <DebouncedInput

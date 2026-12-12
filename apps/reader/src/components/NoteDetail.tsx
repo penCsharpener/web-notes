@@ -25,12 +25,14 @@ import {
   Tag,
   TextQuote,
   Trash2,
+  UserRound,
 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ApiError } from "../api/client";
 import { type useNote, useUpdateNote } from "../api/hooks";
 import { cn } from "../lib/cn";
 import { bodyError, isChanged, type NoteEdit, parseTags } from "../lib/edit-note";
+import { showProfileBadge } from "../lib/profiles";
 import { FormatToolbar, useNarrow } from "./FormatToolbar";
 import { keyLabel } from "./NoteCard";
 import { useToast } from "./toast";
@@ -69,11 +71,14 @@ export function NoteDetail({
   userId,
   noteId,
   query,
+  manyProfiles = false,
   onBack,
 }: {
   userId: string;
   noteId: string | null;
   query: NoteQuery;
+  /** More than one profile exists: the metadata always names the note's profile. */
+  manyProfiles?: boolean;
   onBack: () => void;
 }) {
   if (!noteId) {
@@ -93,7 +98,7 @@ export function NoteDetail({
         </Button>
       </div>
       {note ? (
-        <NoteView key={note.id} note={note} userId={userId} />
+        <NoteView key={note.id} note={note} userId={userId} manyProfiles={manyProfiles} />
       ) : query.isError ? (
         <div className="px-10 py-12 max-[719px]:px-5">
           <p className="m-0 font-semibold">
@@ -115,7 +120,15 @@ export function NoteDetail({
   );
 }
 
-function NoteView({ note, userId }: { note: Note; userId: string }) {
+function NoteView({
+  note,
+  userId,
+  manyProfiles,
+}: {
+  note: Note;
+  userId: string;
+  manyProfiles: boolean;
+}) {
   const toast = useToast();
   const [editing, setEditing] = useState(false);
   const title = deriveTitle(note);
@@ -184,6 +197,11 @@ function NoteView({ note, userId }: { note: Note; userId: string }) {
         <span title={formatDateTime(note.updatedAt)}>
           Edited {formatRelativeTime(note.updatedAt)}
         </span>
+        {showProfileBadge(note.profile, manyProfiles) && (
+          <Fact tone="muted" icon={<UserRound size={16} strokeWidth={1.75} aria-hidden="true" />}>
+            Profile {note.profile}
+          </Fact>
+        )}
         {deleted && note.deletedAt && (
           <Fact tone="danger" icon={<Trash2 size={16} strokeWidth={1.75} />}>
             Deleted {formatDate(note.deletedAt)}

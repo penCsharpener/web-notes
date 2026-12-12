@@ -1,22 +1,24 @@
 import type { Note } from "@wn/shared";
 import type { SqlDb } from "./migrations.ts";
-import type { DbParams, DbResult, PushApplyResult } from "./protocol.ts";
+import { type DbParams, type DbResult, type PushApplyResult, pullCursorKey } from "./protocol.ts";
 import { type NoteRow, noteToParams, rowToNote } from "./row-mapping.ts";
 import { buildSearchQuery } from "./search-sql.ts";
 import { decidePushResult, decideRemote } from "./sync-merge.ts";
 
 const UPSERT = `
 INSERT INTO notes (id, domain, match_mode, match_key, url, page_title, body, tags, anchor, is_todo, is_done,
-  remind_at, expires_at, created_at, updated_at, deleted_at, version, device_id, server_seq, dirty, sync_error)
+  remind_at, expires_at, created_at, updated_at, deleted_at, version, device_id, server_seq, dirty, sync_error,
+  profile)
 VALUES ($id, $domain, $match_mode, $match_key, $url, $page_title, $body, $tags, $anchor, $is_todo, $is_done,
-  $remind_at, $expires_at, $created_at, $updated_at, $deleted_at, $version, $device_id, $server_seq, $dirty, NULL)
+  $remind_at, $expires_at, $created_at, $updated_at, $deleted_at, $version, $device_id, $server_seq, $dirty, NULL,
+  $profile)
 ON CONFLICT(id) DO UPDATE SET
   domain=excluded.domain, match_mode=excluded.match_mode, match_key=excluded.match_key, url=excluded.url,
   page_title=excluded.page_title, body=excluded.body, tags=excluded.tags, anchor=excluded.anchor,
   is_todo=excluded.is_todo, is_done=excluded.is_done, remind_at=excluded.remind_at,
   expires_at=excluded.expires_at, created_at=excluded.created_at, updated_at=excluded.updated_at,
   deleted_at=excluded.deleted_at, version=excluded.version, device_id=excluded.device_id,
-  server_seq=excluded.server_seq, dirty=excluded.dirty, sync_error=NULL`;
+  server_seq=excluded.server_seq, dirty=excluded.dirty, sync_error=NULL, profile=excluded.profile`;
 
 export class Repo {
   constructor(private readonly db: SqlDb) {}
@@ -46,11 +48,14 @@ export class Repo {
     return r ? rowToNote(r) : null;
   }
 
-  candidates(domains: string[]): Note[] {
+  candidates(domains: string[], profile: string): Note[] {
     if (!domains.length) return [];
     const ph = domains.map(() => "?").join(",");
     return this.db
-      .all<NoteRow>(`SELECT * FROM notes WHERE deleted_at IS NULL AND domain IN (${ph})`, domains)
+      .all<NoteRow>(
+        `SELECT * FROM notes WHERE deleted_at IS NULL AND profile = ? AND domain IN (${ph})`,
+        [profile, ...domains],
+      )
       .map(rowToNote);
   }
 
@@ -71,16 +76,19 @@ export class Repo {
     return { items: rows.map(rowToNote), total, page, pageSize };
   }
 
-  domains(): DbResult["notes.domains"] {
+  domains(profile: string): DbResult["notes.domains"] {
     return this.db.all<{ domain: string; count: number }>(
-      "SELECT domain, count(*) AS count FROM notes WHERE deleted_at IS NULL GROUP BY domain ORDER BY count DESC, domain",
+      `SELECT domain, count(*) AS count FROM notes WHERE deleted_at IS NULL AND profile = ?
+       GROUP BY domain ORDER BY count DESC, domain`,
+      [profile],
     );
   }
 
-  tags(): DbResult["notes.tags"] {
+  tags(profile: string): DbResult["notes.tags"] {
     return this.db.all<{ tag: string; count: number }>(
       `SELECT j.value AS tag, count(*) AS count FROM notes n, json_each(n.tags) j
-       WHERE n.deleted_at IS NULL GROUP BY j.value ORDER BY count DESC, tag`,
+       WHERE n.deleted_at IS NULL AND n.profile = ? GROUP BY j.value ORDER BY count DESC, tag`,
+      [profile],
     );
   }
 
@@ -146,7 +154,10 @@ export class Repo {
           changed.push(remote.id);
         }
       }
-      if (p.cursor !== undefined) this.metaSet("pullCursor", p.cursor);
+      if (p.cursor !== undefined) {
+        if (!p.profile) throw new Error("applyRemote: a cursor needs a profile");
+        this.metaSet(pullCursorKey(p.profile), p.cursor);
+      }
     });
     return { changedIds: changed };
   }
@@ -187,8 +198,8 @@ export class Repo {
     return this.db
       .all<{ id: string; remind_at: number }>(
         `SELECT id, remind_at FROM notes WHERE deleted_at IS NULL AND remind_at IS NOT NULL
-         AND remind_at >= ? AND remind_at <= ? ORDER BY remind_at LIMIT ?`,
-        [p.from, p.to, p.limit],
+         AND profile = ? AND remind_at >= ? AND remind_at <= ? ORDER BY remind_at LIMIT ?`,
+        [p.profile, p.from, p.to, p.limit],
       )
       .map((r) => ({ id: r.id, remindAt: r.remind_at }));
   }
@@ -196,10 +207,10 @@ export class Repo {
   dueUnnotified(p: DbParams["notes.dueUnnotified"]): Note[] {
     return this.db
       .all<NoteRow>(
-        `SELECT * FROM notes WHERE deleted_at IS NULL AND remind_at IS NOT NULL
+        `SELECT * FROM notes WHERE deleted_at IS NULL AND remind_at IS NOT NULL AND profile = ?
          AND remind_at <= ? AND remind_at >= ? AND (reminded_at IS NULL OR reminded_at < remind_at)
          AND NOT (is_todo = 1 AND is_done = 1)`,
-        [p.now, p.now - p.lookbackMs],
+        [p.profile, p.now, p.now - p.lookbackMs],
       )
       .map(rowToNote);
   }
@@ -221,7 +232,8 @@ export class Repo {
     else this.db.exec("UPDATE notes SET dirty = 1, server_seq = NULL, sync_error = NULL");
   }
 
-  deleteMissing(keepIds: string[]): { count: number } {
+  /** Full resync of one profile: drop its clean, synced notes the server no longer has. */
+  deleteMissing(keepIds: string[], profile: string): { count: number } {
     return this.tx(() => {
       this.db.exec("CREATE TEMP TABLE IF NOT EXISTS keep_ids (id TEXT PRIMARY KEY)");
       this.db.exec("DELETE FROM keep_ids");
@@ -230,11 +242,13 @@ export class Repo {
       const n =
         this.db.all<{ c: number }>(
           `SELECT count(*) AS c FROM notes WHERE dirty = 0 AND server_seq IS NOT NULL
-           AND id NOT IN (SELECT id FROM keep_ids)`,
+           AND profile = ? AND id NOT IN (SELECT id FROM keep_ids)`,
+          [profile],
         )[0]?.c ?? 0;
       this.db.exec(
         `DELETE FROM notes WHERE dirty = 0 AND server_seq IS NOT NULL
-         AND id NOT IN (SELECT id FROM keep_ids)`,
+         AND profile = ? AND id NOT IN (SELECT id FROM keep_ids)`,
+        [profile],
       );
       this.db.exec("DELETE FROM keep_ids");
       return { count: n };
@@ -259,6 +273,12 @@ export class Repo {
     );
   }
 
+  resetSyncCursors(): void {
+    this.db.exec(
+      "DELETE FROM meta WHERE key LIKE 'pullCursor:%' OR key LIKE 'fullResync:%' OR key IN ('pullCursor', 'fullResync')",
+    );
+  }
+
   /** Dispatch a protocol method. */
   call(method: string, params: unknown): unknown {
     const p = params as never;
@@ -266,15 +286,18 @@ export class Repo {
       case "notes.get":
         return this.get((p as DbParams["notes.get"]).id);
       case "notes.candidates":
-        return this.candidates((p as DbParams["notes.candidates"]).domains);
+        return this.candidates(
+          (p as DbParams["notes.candidates"]).domains,
+          (p as DbParams["notes.candidates"]).profile,
+        );
       case "notes.put":
         return this.put(p);
       case "notes.search":
         return this.search(p);
       case "notes.domains":
-        return this.domains();
+        return this.domains((p as DbParams["notes.domains"]).profile);
       case "notes.tags":
-        return this.tags();
+        return this.tags((p as DbParams["notes.tags"]).profile);
       case "notes.dirty":
         return this.dirty((p as DbParams["notes.dirty"]).limit);
       case "notes.applyPushResults":
@@ -296,13 +319,18 @@ export class Repo {
       case "notes.resetForIdentity":
         return this.resetForIdentity((p as DbParams["notes.resetForIdentity"]).mode);
       case "notes.deleteMissing":
-        return this.deleteMissing((p as DbParams["notes.deleteMissing"]).keepIds);
+        return this.deleteMissing(
+          (p as DbParams["notes.deleteMissing"]).keepIds,
+          (p as DbParams["notes.deleteMissing"]).profile,
+        );
       case "notes.exportAll":
         return this.exportAll();
       case "meta.get":
         return this.metaGet((p as DbParams["meta.get"]).key);
       case "meta.set":
         return this.metaSet((p as DbParams["meta.set"]).key, (p as DbParams["meta.set"]).value);
+      case "meta.resetSyncCursors":
+        return this.resetSyncCursors();
       default:
         throw new Error(`Unknown db method ${method}`);
     }

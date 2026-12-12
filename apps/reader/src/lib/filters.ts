@@ -1,9 +1,10 @@
-import type {
-  DeletedFilter,
-  ExpiryFilter,
-  ReminderFilter,
-  SortOrder,
-  TodoFilter,
+import {
+  type DeletedFilter,
+  type ExpiryFilter,
+  isValidProfile,
+  type ReminderFilter,
+  type SortOrder,
+  type TodoFilter,
 } from "@wn/shared";
 
 /**
@@ -27,6 +28,8 @@ export interface Filter {
   deleted: DeletedFilter;
   sort: SortOrder;
   page: number;
+  /** Single profile to show; null = all profiles. */
+  profile: string | null;
 }
 
 export const PAGE_SIZE = 50;
@@ -46,6 +49,7 @@ export const DEFAULT_FILTER: Filter = {
   deleted: "exclude",
   sort: "updated_desc",
   page: 1,
+  profile: null,
 };
 
 const TODO: readonly TodoFilter[] = ["all", "only", "open", "done"];
@@ -63,6 +67,12 @@ const DATE_FIELD: readonly Filter["dateField"][] = ["updated", "created", "remin
 
 function pick<T extends string>(value: string | null, allowed: readonly T[], fallback: T): T {
   return value !== null && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
+}
+
+/** A valid profile name (trimmed, lowercased) or null for "all profiles". */
+function parseProfile(value: string | null): string | null {
+  const name = (value ?? "").trim().toLowerCase();
+  return name && isValidProfile(name) ? name : null;
 }
 
 function validIso(value: string | null): string {
@@ -105,6 +115,7 @@ export function parseFilter(params: URLSearchParams): Filter {
     deleted: pick(params.get("deleted"), DELETED, DEFAULT_FILTER.deleted),
     sort: pick(params.get("sort"), SORT, DEFAULT_FILTER.sort),
     page: Number.isFinite(page) && page >= 1 ? page : 1,
+    profile: parseProfile(params.get("profile")),
   });
 }
 
@@ -113,6 +124,7 @@ export function filterToParams(filter: Filter): URLSearchParams {
   const f = normalizeFilter(filter);
   const d = DEFAULT_FILTER;
   const p = new URLSearchParams();
+  if (f.profile) p.set("profile", f.profile);
   if (f.q.trim()) p.set("q", f.q);
   if (f.key.trim()) p.set("key", f.key);
   if (f.domain) p.set("domain", f.domain);
@@ -141,6 +153,7 @@ export function filterToApiQuery(filter: Filter): URLSearchParams {
 /** Number of non-default filter controls (search text and sort are not counted). */
 export function activeFilterCount(f: Filter): number {
   let n = 0;
+  if (f.profile) n++;
   if (f.domain) n++;
   if (f.key.trim()) n++;
   if (f.todo !== "all") n++;
@@ -155,6 +168,11 @@ export function activeFilterCount(f: Filter): number {
 /** True when anything (including q) differs from the defaults except sort and page. */
 export function hasAnyFilter(f: Filter): boolean {
   return activeFilterCount(f) > 0 || f.q.trim() !== "";
+}
+
+/** Query for GET /api/domains and /api/tags: only the profile filter, so counts match the list. */
+export function profileQuery(profile: string | null): URLSearchParams | undefined {
+  return profile ? new URLSearchParams({ profile }) : undefined;
 }
 
 /** Reset everything except the sort order. The search text is kept only when `keepQuery`. */

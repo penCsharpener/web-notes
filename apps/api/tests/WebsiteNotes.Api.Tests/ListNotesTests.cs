@@ -36,7 +36,7 @@ public sealed class ListNotesTests(ApiFixture fx) : IAsyncLifetime
             N("expsoon", tweak: n => n["expiresAt"] = Iso(now.AddDays(3)), updatedMinAgo: 17),
             N("expired", tweak: n => n["expiresAt"] = Iso(now.AddDays(-1)), updatedMinAgo: 16),
             N("deleted", tweak: n => n["deletedAt"] = Iso(now.AddMinutes(-1)), updatedMinAgo: 15),
-            N("other", domain: "other.org", key: "other.org/x", tags: ["work"], updatedMinAgo: 5));
+            N("other", domain: "other.org", key: "other.org/x", tags: ["work"], updatedMinAgo: 5, tweak: n => n["profile"] = "work"));
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
@@ -129,6 +129,18 @@ public sealed class ListNotesTests(ApiFixture fx) : IAsyncLifetime
         foreach (var q in new[] { "?todo=maybe", "?sort=relevance", "?page=0", "?page=100001", "?page=2147483647", "?pageSize=201", "?deleted=x", "?dateField=x",
                                   "?expiry=x", "?reminder=x", "?from=2026-02-01T00:00:00Z&to=2026-01-01T00:00:00Z" })
             Assert.Equal(HttpStatusCode.BadRequest, (await _c.GetAsync("/api/notes" + q)).StatusCode);
+    }
+    [Fact] public async Task Profile_filter()
+    {
+        Assert.Equal(new[] { "other" }, await Names("?profile=work", 1));
+        var def = await Names("?profile=default", 9);
+        Assert.DoesNotContain("other", def);
+        Assert.Contains("other", await Names("?profile=", 10)); // empty = all profiles
+        Assert.Empty(await Names("?profile=nope", 0));
+        Assert.Equal(new[] { "other" }, await Names("?profile=work&tags=work", 1));
+        Assert.Equal(HttpStatusCode.BadRequest, (await _c.GetAsync("/api/notes?profile=Work")).StatusCode);
+        var item = (await GetJson(_c, "/api/notes?profile=work"))["items"]![0]!;
+        Assert.Equal("work", (string?)item["profile"]);
     }
     [Fact] public async Task Other_users_notes_are_invisible()
     {

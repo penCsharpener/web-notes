@@ -56,6 +56,7 @@ public sealed class PushEndpoint(NoteRepository notes) : Endpoint<PushRequest, P
         for (var i = 0; i < req.Notes.Count; i++)
         {
             var n = req.Notes[i];
+            if (n is not null && string.IsNullOrEmpty(n.Profile)) n.Profile = ProfileNames.Default; // old clients
             var error = n is null ? "note: must not be null" : NoteValidation.Validate(n);
             if (error is not null)
             {

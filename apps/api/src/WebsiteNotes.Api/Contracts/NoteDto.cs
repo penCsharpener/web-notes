@@ -23,4 +23,6 @@ public sealed class NoteDto
     public int Version { get; set; }
     public string DeviceId { get; set; } = "";
     public long? Seq { get; set; }
+    /// <summary>Profile the note belongs to; missing or empty on push (old clients) means "default".</summary>
+    public string Profile { get; set; } = ProfileNames.Default;
 }

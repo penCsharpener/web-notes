@@ -4,12 +4,14 @@ import {
   DEFAULT_FILTER,
   filterToApiQuery,
   filterToParams,
+  hasAnyFilter,
   isoEndToLocalDate,
   isoToLocalDate,
   localDateToIso,
   localDateToIsoEnd,
   parseFilter,
   patchFilter,
+  profileQuery,
   resetFilters,
 } from "./filters";
 
@@ -38,6 +40,7 @@ describe("filters URL sync", () => {
       deleted: "include" as const,
       sort: "relevance" as const,
       page: 3,
+      profile: "work",
     };
     const params = filterToParams(f);
     expect(params.getAll("tags")).toEqual(["a", "b"]);
@@ -114,6 +117,46 @@ describe("filters URL sync", () => {
   test("resetFilters keeps the sort order", () => {
     const f = resetFilters({ ...DEFAULT_FILTER, todo: "only", q: "x", sort: "created_desc" });
     expect(f).toEqual({ ...DEFAULT_FILTER, sort: "created_desc" });
+  });
+});
+
+describe("profile filter", () => {
+  test("null (all profiles) is the default and is omitted from the URL", () => {
+    expect(DEFAULT_FILTER.profile).toBeNull();
+    expect(filterToParams(DEFAULT_FILTER).has("profile")).toBe(false);
+    expect(parse("profile=").profile).toBeNull();
+  });
+
+  test("a profile round-trips through the URL and reaches the API query", () => {
+    const f = { ...DEFAULT_FILTER, profile: "work" };
+    expect(filterToParams(f).get("profile")).toBe("work");
+    expect(parse(filterToParams(f).toString())).toEqual(f);
+    expect(filterToApiQuery(f).get("profile")).toBe("work");
+    expect(filterToApiQuery(DEFAULT_FILTER).has("profile")).toBe(false);
+  });
+
+  test("names are trimmed and lowercased; invalid names mean all profiles", () => {
+    expect(parse("profile=%20Work%20").profile).toBe("work");
+    expect(parse("profile=no%20spaces").profile).toBeNull();
+    expect(parse(`profile=${"a".repeat(51)}`).profile).toBeNull();
+    expect(parse("profile=a%2Fb").profile).toBeNull();
+  });
+
+  test("counts as an active filter and is cleared by reset", () => {
+    const f = { ...DEFAULT_FILTER, profile: "work" };
+    expect(activeFilterCount(f)).toBe(1);
+    expect(hasAnyFilter(f)).toBe(true);
+    expect(resetFilters(f).profile).toBeNull();
+  });
+
+  test("selecting a profile returns to page 1", () => {
+    expect(patchFilter(parse("page=3"), { profile: "work" }).page).toBe(1);
+    expect(patchFilter(parse("page=3&profile=work"), { profile: null }).page).toBe(1);
+  });
+
+  test("profileQuery carries only the profile, or nothing for all profiles", () => {
+    expect(profileQuery(null)).toBeUndefined();
+    expect(profileQuery("work")?.toString()).toBe("profile=work");
   });
 });
 

@@ -56,6 +56,7 @@ public static partial class NoteValidation
         if (n.CreatedAt > n.UpdatedAt) return "createdAt: must not be after updatedAt";
         if (string.IsNullOrEmpty(n.DeviceId) || n.DeviceId.Length > 64) return "deviceId: 1..64 characters";
         if (n.DeviceId.Contains('\0')) return "deviceId: must not contain NUL characters";
+        if (!ProfileNames.IsValid(n.Profile)) return $"profile: invalid profile name ({ProfileNames.Rule})";
         return null;
     }
 }

@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Note } from "@wn/shared";
 import { bunDb } from "./bun-sqlite.ts";
-import { runMigrations } from "./migrations.ts";
+import { MIGRATIONS, runMigrations } from "./migrations.ts";
 import { Repo } from "./repo.ts";
+import { type NoteRow, noteToParams, rowToNote } from "./row-mapping.ts";
 import { compareLww, decidePushResult, decideRemote } from "./sync-merge.ts";
 
 let n = 0;
@@ -29,6 +30,7 @@ function note(over: Partial<Note> = {}): Note {
     version: 1,
     deviceId: "devA",
     seq: null,
+    profile: "default",
     ...over,
   };
 }
@@ -105,7 +107,7 @@ describe("repo", () => {
     const b = note({ domain: "other.com", matchKey: "other.com/x" });
     const c = note({ deletedAt: new Date().toISOString() });
     for (const x of [a, b, c]) repo.put({ note: x, dirty: true });
-    expect(repo.candidates(["example.com"]).map((x) => x.id)).toEqual([a.id]);
+    expect(repo.candidates(["example.com"], "default").map((x) => x.id)).toEqual([a.id]);
   });
 
   test("dirty list excludes rejected and clean notes; counts", () => {
@@ -168,6 +170,7 @@ describe("repo", () => {
         },
       ],
       cursor: "4",
+      profile: "default",
     });
     expect(res.changedIds.sort()).toEqual([fresh.id, clean.id, dirtyLoser.id].sort());
     expect(repo.get(clean.id)?.body).toBe("from server");
@@ -175,7 +178,7 @@ describe("repo", () => {
     expect(repo.get(dirtyLocal.id)?.seq).toBe(3);
     expect(repo.get(dirtyLoser.id)?.body).toBe("newer remote");
     expect(repo.dirty(10).map((x) => x.id)).toEqual([dirtyLocal.id]);
-    expect(repo.metaGet("pullCursor")).toBe("4");
+    expect(repo.metaGet("pullCursor:default")).toBe("4");
   });
 
   test("markExpired tombstones notes past the grace period", () => {
@@ -218,15 +221,17 @@ describe("repo", () => {
       isDone: true,
     });
     for (const x of [soon, due, doneTodo]) repo.put({ note: x, dirty: false });
-    expect(repo.reminders({ from: now, to: now + 86_400_000, limit: 10 }).map((r) => r.id)).toEqual(
-      [soon.id],
-    );
-    expect(repo.dueUnnotified({ now, lookbackMs: 86_400_000 }).map((x) => x.id)).toEqual([due.id]);
+    const p = "default";
+    expect(
+      repo.reminders({ from: now, to: now + 86_400_000, limit: 10, profile: p }).map((r) => r.id),
+    ).toEqual([soon.id]);
+    const dueNow = () => repo.dueUnnotified({ now, lookbackMs: 86_400_000, profile: p });
+    expect(dueNow().map((x) => x.id)).toEqual([due.id]);
     repo.markReminded({ id: due.id, at: now });
-    expect(repo.dueUnnotified({ now, lookbackMs: 86_400_000 })).toHaveLength(0);
+    expect(dueNow()).toHaveLength(0);
     // reminded_at survives edits
     repo.put({ note: { ...due, version: 2 }, dirty: true });
-    expect(repo.dueUnnotified({ now, lookbackMs: 86_400_000 })).toHaveLength(0);
+    expect(dueNow()).toHaveLength(0);
   });
 
   test("resetForIdentity merge / discard and deleteMissing", () => {
@@ -240,7 +245,7 @@ describe("repo", () => {
 
     repo.put({ note: a, dirty: false });
     repo.put({ note: b, dirty: false });
-    expect(repo.deleteMissing([a.id]).count).toBe(1);
+    expect(repo.deleteMissing([a.id], "default").count).toBe(1);
     expect(repo.get(b.id)).toBeNull();
     repo.resetForIdentity("discard");
     expect(repo.exportAll()).toHaveLength(0);
@@ -311,12 +316,120 @@ describe("search", () => {
 
   test("domains and tags aggregates", () => {
     seed();
-    expect(repo.domains().find((x) => x.domain === "shop.test")?.count).toBe(1);
+    expect(repo.domains("default").find((x) => x.domain === "shop.test")?.count).toBe(1);
     expect(
       repo
-        .tags()
+        .tags("default")
         .map((t) => t.tag)
         .sort(),
     ).toEqual(["api", "home", "work"]);
+  });
+});
+
+describe("profiles", () => {
+  test("migration 2 gives existing rows the default profile and turns the cursor into a full resync", () => {
+    const db = bunDb();
+    db.exec(MIGRATIONS[0] as string);
+    db.exec("PRAGMA user_version = 1");
+    const old = note();
+    const v1: Record<string, unknown> = { ...noteToParams(old), $dirty: 0 };
+    delete v1.$profile; // the v1 table has no profile column
+    db.exec(
+      `INSERT INTO notes (id, domain, match_mode, match_key, url, page_title, body, tags, anchor,
+        is_todo, is_done, remind_at, expires_at, created_at, updated_at, deleted_at, version,
+        device_id, server_seq, dirty)
+       VALUES ($id, $domain, $match_mode, $match_key, $url, $page_title, $body, $tags, $anchor,
+        $is_todo, $is_done, $remind_at, $expires_at, $created_at, $updated_at, $deleted_at, $version,
+        $device_id, $server_seq, $dirty)`,
+      v1,
+    );
+    db.exec("INSERT INTO meta (key, value) VALUES ('pullCursor', '42')");
+    runMigrations(db);
+    const r = new Repo(db);
+    expect(r.get(old.id)?.profile).toBe("default");
+    expect(r.metaGet("pullCursor")).toBeNull();
+    expect(r.metaGet("fullResync:default")).toBe("1");
+    expect(r.candidates(["example.com"], "default").map((x) => x.id)).toEqual([old.id]);
+  });
+
+  test("a fresh install has no pending full resync", () => {
+    expect(repo.metaGet("fullResync:default")).toBeNull();
+  });
+
+  test("row mapping keeps the profile both ways; an empty column reads as default", () => {
+    const w = note({ profile: "work" });
+    expect(noteToParams(w).$profile).toBe("work");
+    repo.put({ note: w, dirty: true });
+    expect(repo.get(w.id)).toEqual(w);
+    const row = { ...(noteToParams(w) as unknown as Record<string, unknown>) };
+    const plain = Object.fromEntries(Object.entries(row).map(([k, v]) => [k.slice(1), v]));
+    expect(rowToNote({ ...(plain as unknown as NoteRow), profile: "" }).profile).toBe("default");
+  });
+
+  test("queries only see the given profile; dirty and counts span all profiles", () => {
+    const now = Date.now();
+    const d = note({ tags: ["home"], remindAt: new Date(now + 3600_000).toISOString() });
+    const w = note({
+      profile: "work",
+      tags: ["job"],
+      domain: "work.test",
+      matchKey: "work.test/a",
+      remindAt: new Date(now - 60_000).toISOString(),
+    });
+    repo.put({ note: d, dirty: true });
+    repo.put({ note: w, dirty: true });
+    expect(repo.candidates(["example.com", "work.test"], "default").map((x) => x.id)).toEqual([
+      d.id,
+    ]);
+    expect(repo.candidates(["example.com", "work.test"], "work").map((x) => x.id)).toEqual([w.id]);
+    const ids = (profile?: string) =>
+      repo.search({ filter: { profile }, now }).items.map((x) => x.id);
+    expect(ids("default")).toEqual([d.id]);
+    expect(ids("work")).toEqual([w.id]);
+    expect(ids(undefined).sort()).toEqual([d.id, w.id].sort());
+    expect(repo.search({ filter: { profile: "work", q: "body" }, now }).total).toBe(1);
+    expect(repo.domains("work").map((x) => x.domain)).toEqual(["work.test"]);
+    expect(repo.tags("default").map((x) => x.tag)).toEqual(["home"]);
+    expect(repo.tags("private")).toEqual([]);
+    const range = { from: now - 86_400_000, to: now + 86_400_000, limit: 10 };
+    expect(repo.reminders({ ...range, profile: "default" }).map((x) => x.id)).toEqual([d.id]);
+    expect(repo.dueUnnotified({ now, lookbackMs: 86_400_000, profile: "default" })).toEqual([]);
+    expect(
+      repo.dueUnnotified({ now, lookbackMs: 86_400_000, profile: "work" }).map((x) => x.id),
+    ).toEqual([w.id]);
+    expect(
+      repo
+        .dirty(10)
+        .map((x) => x.id)
+        .sort(),
+    ).toEqual([d.id, w.id].sort());
+    expect(repo.counts().pending).toBe(2);
+  });
+
+  test("a remote note keeps the server's profile; deleteMissing stays inside one profile", () => {
+    const d = note({ seq: 1 });
+    const w = note({ seq: 2, profile: "work" });
+    repo.put({ note: d, dirty: false });
+    repo.put({ note: w, dirty: false });
+    // a clean local row is overwritten with the server state, profile included
+    repo.applyRemote({ notes: [{ ...d, profile: "work", seq: 3 }], cursor: "3", profile: "work" });
+    expect(repo.get(d.id)?.profile).toBe("work");
+    repo.put({ note: { ...d, profile: "default" }, dirty: false });
+    expect(repo.deleteMissing([], "work").count).toBe(1);
+    expect(repo.get(w.id)).toBeNull();
+    expect(repo.get(d.id)).not.toBeNull();
+  });
+
+  test("cursors are stored per profile and reset together", () => {
+    repo.applyRemote({ notes: [], cursor: "7", profile: "work" });
+    repo.applyRemote({ notes: [], cursor: "3", profile: "default" });
+    repo.metaSet("fullResync:work", "1");
+    expect(repo.metaGet("pullCursor:work")).toBe("7");
+    expect(repo.metaGet("pullCursor:default")).toBe("3");
+    expect(() => repo.applyRemote({ notes: [], cursor: "1" })).toThrow("profile");
+    repo.resetSyncCursors();
+    expect(repo.metaGet("pullCursor:work")).toBeNull();
+    expect(repo.metaGet("pullCursor:default")).toBeNull();
+    expect(repo.metaGet("fullResync:work")).toBeNull();
   });
 });

@@ -27,6 +27,7 @@ function groupKey(sort: SortOrder, n: Note): string | null {
 export function NoteList({
   query,
   filter,
+  manyProfiles,
   selectedId,
   onSelect,
   onSort,
@@ -35,6 +36,8 @@ export function NoteList({
 }: {
   query: NotesQuery;
   filter: Filter;
+  /** More than one profile exists: every card shows its profile. */
+  manyProfiles: boolean;
   selectedId: string | null;
   onSelect: (id: string) => void;
   onSort: (s: SortOrder) => void;
@@ -149,6 +152,7 @@ export function NoteList({
               key={n.id}
               note={n}
               now={now}
+              manyProfiles={manyProfiles}
               selected={n.id === selectedId}
               onSelect={() => onSelect(n.id)}
             />

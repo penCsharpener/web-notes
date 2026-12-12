@@ -29,6 +29,10 @@ export function buildSearchQuery(filter: NoteFilter, now: number): BuiltQuery {
   const deleted = filter.deleted ?? "exclude";
   if (deleted === "exclude") where.push("n.deleted_at IS NULL");
   else if (deleted === "only") where.push("n.deleted_at IS NOT NULL");
+  if (filter.profile) {
+    bind.$profile = filter.profile;
+    where.push("n.profile = $profile");
+  }
 
   if (filter.domain) {
     bind.$domain = filter.domain.toLowerCase();

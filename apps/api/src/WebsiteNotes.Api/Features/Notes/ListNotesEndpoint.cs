@@ -6,7 +6,7 @@ using WebsiteNotes.Api.Infrastructure;
 
 namespace WebsiteNotes.Api.Features.Notes;
 
-public sealed class ListNotesRequest : IUserScoped
+public sealed class ListNotesRequest : IUserScoped, IProfileFiltered
 {
     [FromHeader("X-User-Id")] public Guid UserId { get; set; }
     public string? Q { get; set; }
@@ -24,6 +24,8 @@ public sealed class ListNotesRequest : IUserScoped
     public string Sort { get; set; } = "updated_desc";
     public int Page { get; set; } = 1;
     public int PageSize { get; set; } = 50;
+    /// <summary>Optional single profile; null or empty = all profiles.</summary>
+    public string? Profile { get; set; }
 }
 
 public sealed class ListNotesResponse
@@ -41,6 +43,7 @@ public sealed class ListNotesValidator : Validator<ListNotesRequest>
     public ListNotesValidator()
     {
         this.AddUserRule();
+        this.AddProfileFilterRule();
         RuleFor(x => x.Todo).Must(Set("all", "only", "open", "done").Contains).WithMessage("todo must be one of all, only, open, done.");
         RuleFor(x => x.Reminder).Must(Set("all", "has", "none", "upcoming", "past").Contains).WithMessage("reminder must be one of all, has, none, upcoming, past.");
         RuleFor(x => x.Expiry).Must(Set("all", "active", "expired", "expiring").Contains).WithMessage("expiry must be one of all, active, expired, expiring.");

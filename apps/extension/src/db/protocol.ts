@@ -9,27 +9,44 @@ export interface PushApplyResult {
   error?: string | null;
 }
 
+/** Meta key of the pull cursor of one profile (the cursor value itself is the user-global seq). */
+export const pullCursorKey = (profile: string): string => `pullCursor:${profile}`;
+/** Meta key of the "full resync pending" flag of one profile. */
+export const fullResyncKey = (profile: string): string => `fullResync:${profile}`;
+
+/**
+ * Methods taking a `profile` only see notes of that profile. Push-side methods (dirty, counts,
+ * applyPushResults) and lookups by id work across all profiles.
+ */
 export interface DbParams {
   "notes.get": { id: string };
-  "notes.candidates": { domains: string[] };
+  "notes.candidates": { domains: string[]; profile: string };
   "notes.put": { note: Note; dirty: boolean };
   "notes.search": { filter: NoteFilter; now: number };
-  "notes.domains": Record<string, never>;
-  "notes.tags": Record<string, never>;
+  "notes.domains": { profile: string };
+  "notes.tags": { profile: string };
   "notes.dirty": { limit: number };
   "notes.applyPushResults": { results: PushApplyResult[] };
-  "notes.applyRemote": { notes: Note[]; cursor?: string; expectedIdentity?: string };
+  /** `cursor` is stored as the pull cursor of `profile` (required with a cursor). */
+  "notes.applyRemote": {
+    notes: Note[];
+    cursor?: string;
+    profile?: string;
+    expectedIdentity?: string;
+  };
   "notes.markExpired": { now: number; graceMs: number; deviceId: string };
   "notes.purgeTombstones": { olderThan: number; requireSynced: boolean };
-  "notes.reminders": { from: number; to: number; limit: number };
-  "notes.dueUnnotified": { now: number; lookbackMs: number };
+  "notes.reminders": { from: number; to: number; limit: number; profile: string };
+  "notes.dueUnnotified": { now: number; lookbackMs: number; profile: string };
   "notes.markReminded": { id: string; at: number };
   "notes.counts": Record<string, never>;
   "notes.resetForIdentity": { mode: "merge" | "discard" };
-  "notes.deleteMissing": { keepIds: string[] };
+  "notes.deleteMissing": { keepIds: string[]; profile: string };
   "notes.exportAll": Record<string, never>;
   "meta.get": { key: string };
   "meta.set": { key: string; value: string };
+  /** Forget the pull cursors and full-resync flags of every profile. */
+  "meta.resetSyncCursors": Record<string, never>;
 }
 
 export interface DbResult {
@@ -53,6 +70,7 @@ export interface DbResult {
   "notes.exportAll": Note[];
   "meta.get": string | null;
   "meta.set": undefined;
+  "meta.resetSyncCursors": undefined;
 }
 
 export type DbMethod = keyof DbParams;

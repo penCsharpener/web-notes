@@ -53,6 +53,16 @@ CREATE TRIGGER notes_au AFTER UPDATE ON notes BEGIN
   VALUES (new.rowid, new.body, new.page_title, new.match_key, new.tags);
 END;
 `,
+  // 2: profiles. Existing notes belong to "default". The old user-global pull cursor becomes a
+  // per-profile cursor; an install that had synced does one full resync of "default" so notes of
+  // other profiles that an older version pulled (and stored without profile) are dropped again.
+  `
+ALTER TABLE notes ADD COLUMN profile TEXT NOT NULL DEFAULT 'default';
+CREATE INDEX ix_notes_profile_domain ON notes(profile, domain) WHERE deleted_at IS NULL;
+INSERT OR REPLACE INTO meta (key, value)
+  SELECT 'fullResync:default', '1' WHERE EXISTS (SELECT 1 FROM meta WHERE key = 'pullCursor');
+DELETE FROM meta WHERE key IN ('pullCursor', 'fullResync');
+`,
 ];
 
 /** Minimal sync SQLite surface used by migrations and the repository. */

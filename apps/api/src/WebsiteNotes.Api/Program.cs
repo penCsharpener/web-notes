@@ -12,7 +12,7 @@ var bld = WebApplication.CreateBuilder(args);
 bld.Services.AddSingleton(_ => NpgsqlDataSource.Create(bld.Configuration.GetConnectionString("Notes")!));
 bld.Services.Configure<CleanupOptions>(bld.Configuration.GetSection("Cleanup"));
 bld.Services.Configure<CorsSettings>(bld.Configuration.GetSection("Cors"));
-bld.Services.AddSingleton<NoteRepository>().AddSingleton<UserRepository>();
+bld.Services.AddSingleton<NoteRepository>().AddSingleton<UserRepository>().AddSingleton<ProfileRepository>();
 bld.Services.AddHostedService<CleanupService>();
 bld.Services.AddCors(o => o.AddPolicy("wn", CorsPolicy.Build(bld.Configuration)));
 bld.Services.AddFastEndpoints();

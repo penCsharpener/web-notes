@@ -1,4 +1,12 @@
-import type { Note, NoteDraft, NoteFilter, Paged, SyncState } from "@wn/shared";
+import type {
+  CreateProfileResponse,
+  Note,
+  NoteDraft,
+  NoteFilter,
+  Paged,
+  ProfileCount,
+  SyncState,
+} from "@wn/shared";
 
 /** Content script / options page -> background. */
 export interface Requests {
@@ -29,6 +37,13 @@ export interface Requests {
     };
   };
   "account.switch": { req: { userId: string; mode: "merge" | "discard" }; res: { ok: true } };
+  /** Profiles on the server at `serverUrl` (the saved one when omitted). */
+  "profiles.list": { req: { serverUrl?: string }; res: { items: ProfileCount[] } };
+  /** Creates a profile on the server; `name` is normalized first (error when invalid). */
+  "profiles.create": {
+    req: { name: string; serverUrl?: string };
+    res: CreateProfileResponse;
+  };
   "tab.setBadge": { req: { count: number }; res: { ok: true } };
   "ui.openOptions": { req: { hash?: string }; res: { ok: true } };
   "ui.openUrl": { req: { url: string; noteId?: string; newTab?: boolean }; res: { ok: true } };
