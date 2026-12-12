@@ -29,14 +29,20 @@ import {
 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ApiError } from "../api/client";
-import { type useNote, useUpdateNote } from "../api/hooks";
+import { type useNote, useProfiles, useUpdateNote } from "../api/hooks";
 import { cn } from "../lib/cn";
-import { bodyError, isChanged, type NoteEdit, parseTags } from "../lib/edit-note";
+import {
+  bodyError,
+  isChanged,
+  type NoteEdit,
+  parseTags,
+  resolveNewProfile,
+} from "../lib/edit-note";
 import { showProfileBadge } from "../lib/profiles";
 import { FormatToolbar, useNarrow } from "./FormatToolbar";
 import { keyLabel } from "./NoteCard";
 import { useToast } from "./toast";
-import { Button, Checkbox, IconButton, Segmented, TextInput } from "./ui";
+import { Button, Checkbox, IconButton, Segmented, Select, TextInput } from "./ui";
 
 const MODE_LABEL: Record<MatchMode, string> = {
   exact: "Exact URL",
@@ -45,6 +51,9 @@ const MODE_LABEL: Record<MatchMode, string> = {
   domain: "Whole domain",
   wildcard: "Wildcard",
 };
+
+/** Select value for "New profile…"; not a valid profile name, so it never collides. */
+const NEW_PROFILE = "+new";
 
 const HEADING_LINE = /^\s{0,3}#{1,6}\s+\S/;
 
@@ -330,8 +339,15 @@ function NoteEditor({
   onClose: () => void;
 }) {
   const update = useUpdateNote(userId);
+  const toast = useToast();
+  const profiles = useProfiles(userId);
+  const profileOptions = [
+    ...new Set([note.profile, ...(profiles.data?.items ?? []).map((p) => p.profile)]),
+  ];
   const [body, setBody] = useState(note.body);
   const [tagsText, setTagsText] = useState(note.tags.join(", "));
+  const [profileChoice, setProfileChoice] = useState(note.profile);
+  const [newProfileText, setNewProfileText] = useState("");
   const [isTodo, setIsTodo] = useState(note.isTodo);
   const [isDone, setIsDone] = useState(note.isDone);
   const [mode, setMode] = useState<"write" | "preview">("write");
@@ -345,9 +361,18 @@ function NoteEditor({
 
   const parsed = parseTags(tagsText);
   const bodyErr = bodyError(body);
-  const edit: NoteEdit = { body, tags: parsed.tags, isTodo, isDone };
+  const creatingProfile = profileChoice === NEW_PROFILE;
+  const newProfile = creatingProfile ? resolveNewProfile(newProfileText) : null;
+  const profile = creatingProfile ? newProfile?.profile : profileChoice;
+  const edit: NoteEdit = {
+    body,
+    tags: parsed.tags,
+    isTodo,
+    isDone,
+    profile: profile ?? note.profile,
+  };
   const changed = isChanged(note, edit);
-  const canSave = changed && !parsed.error && !bodyErr && !update.isPending;
+  const canSave = changed && !parsed.error && !bodyErr && profile != null && !update.isPending;
   const previewHtml = useMemo(() => (mode === "preview" ? renderMarkdown(body) : ""), [mode, body]);
 
   useEffect(() => {
@@ -385,7 +410,15 @@ function NoteEditor({
 
   function save() {
     if (!canSave) return;
-    update.mutate({ note, edit }, { onSuccess: onClose });
+    update.mutate(
+      { note, edit },
+      {
+        onSuccess: () => {
+          if (edit.profile !== note.profile) toast(`Moved to profile ${edit.profile}`);
+          onClose();
+        },
+      },
+    );
   }
 
   function cancel() {
@@ -535,6 +568,48 @@ function NoteEditor({
           className={cn("m-0 text-sm", parsed.error ? "text-danger" : "text-muted")}
         >
           {parsed.error ?? "Separate tags with commas or spaces."}
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={`${id}-profile`} className="text-sm font-medium">
+          Profile
+        </label>
+        <Select
+          small
+          id={`${id}-profile`}
+          value={profileChoice}
+          onChange={(e) => setProfileChoice(e.target.value)}
+        >
+          {profileOptions.map((p) => (
+            <option key={p} value={p}>
+              {p}
+            </option>
+          ))}
+          <option value={NEW_PROFILE}>New profile…</option>
+        </Select>
+        {creatingProfile && (
+          <TextInput
+            small
+            aria-label="New profile name"
+            value={newProfileText}
+            onChange={(e) => setNewProfileText(e.target.value)}
+            placeholder="work"
+            autoComplete="off"
+            spellCheck={false}
+            autoFocus
+            aria-invalid={newProfile?.error != null}
+            aria-describedby={`${id}-profile-hint`}
+          />
+        )}
+        <p
+          id={`${id}-profile-hint`}
+          className={cn("m-0 text-sm", newProfile?.error ? "text-danger" : "text-muted")}
+        >
+          {newProfile?.error ??
+            (creatingProfile
+              ? "Letters, digits, _ and - only. The profile is created when you save."
+              : "Saving a different profile moves the note there.")}
         </p>
       </div>
 

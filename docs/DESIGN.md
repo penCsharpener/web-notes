@@ -625,6 +625,14 @@ CREATE TABLE IF NOT EXISTS profiles (
 ```
 Profile names: lowercase letters, digits, `_` and `-` (tag character set, `^[\p{Ll}\p{Lo}\p{N}_-]+$`), 1..50 chars (`isValidProfile` / `normalizeProfile` in `packages/shared/src/profile.ts`, `ProfileNames` in the API). Existing notes and notes pushed without `profile` (old clients) get `default`. `profiles` holds explicitly created profiles; every push that applies a note also registers its profile there, so a profile exists before and after it has notes. Deleting or renaming profiles is not supported.
 
+`0007_notes_former_profiles.sql` (profile moves, see 7.2 Pull)
+
+```sql
+ALTER TABLE notes ADD COLUMN IF NOT EXISTS former_profiles text[] NOT NULL DEFAULT '{}';
+CREATE INDEX IF NOT EXISTS ix_notes_user_seq_moved ON notes (user_id, seq) WHERE cardinality(former_profiles) > 0;
+```
+`former_profiles` lists the profiles a note used to belong to. It is server-internal: only the push upsert writes it, clients cannot set it and it is not part of `NoteDto`. The partial index holds only moved notes (rare) and returns them in seq order for the second branch of the profile-filtered pull; a GIN index would find them too, but unordered.
+
 Text search config `'simple'`: works for any language (no stemming). Naming rule for future migrations: `NNNN_snake_case.sql`. Never edit a script that has already shipped.
 
 ---
@@ -1191,7 +1199,7 @@ Push rules:
 
 - The envelope validation (400) covers only: header present, `notes.length` between 1 and 200, `deviceId` non-empty, and a JSON body of at most 10 MB.
 - Problems in individual notes produce `rejected`, so one bad note never blocks the rest.
-- `profile` missing, `null` or `""` means `default` (old clients); an invalid name is `rejected` (`profile: ...`). The profile is part of the LWW-replaced state like every other field; every applied note registers its profile in `profiles`.
+- `profile` missing, `null` or `""` means `default` (old clients); an invalid name is `rejected` (`profile: ...`). The profile is part of the LWW-replaced state like every other field; every applied note registers its profile in `profiles`. A note can change its profile (the reader moves it by pushing it with another `profile`: a normal LWW update with version+1 and a newer `updatedAt`). When an applied update changes the profile, the upsert sets `former_profiles = (old.former_profiles + old.profile, once) - new.profile` inside the same `ON CONFLICT ... DO UPDATE ... WHERE (LWW tuple)` statement, so a stale or repeated push changes nothing; moving A -> B -> A leaves `{B}`, A -> B -> C leaves `{A, B}`. An update that keeps the profile keeps `former_profiles`.
 
 **Pull.** `GET /api/sync/pull?since=1188&limit=500&profile=work`. `since` is at least 0. `limit` is 1..1000, default 500. `profile` is optional (missing or empty = all profiles; invalid name = 400); a browser pulls only its own profile.
 
@@ -1206,6 +1214,7 @@ Push rules:
 
 - `nextCursor` = the seq of the last returned note, or `since` if none were returned.
 - With `profile`, `since`/`nextCursor` stay the user-global seq. When `hasMore` is false, `nextCursor` = max(that value, the user's highest seq in the same snapshot), so the cursor moves past trailing notes of other profiles instead of staying behind them until they are purged (which would cause a needless 410). Safe because all writes of one user run under the per-user advisory lock, so committed seqs of a user always form a prefix. The 410 check below is user-global, also with `profile`.
+- Profile moves: with `profile=P` the pull returns `profile = P OR P = ANY(former_profiles)`, so a note that moved away from P reaches P's browsers with its new `profile`, once per change of the note (each later edit in the new profile shows up again, it gets a new seq). Without this a browser of the old profile would keep a stale copy forever. The query is two disjoint `UNION ALL` branches (`profile = P` via `ix_notes_user_profile_seq`; `profile <> P AND P = ANY(former_profiles)` via `ix_notes_user_seq_moved`), each `ORDER BY seq LIMIT n`, merged by seq; cursor and `hasMore` rules are unchanged. Pull without `profile`, the reader list and the domain/tag/profile counts ignore `former_profiles` (strictly `profile = P`).
 - Notes are ordered by seq ascending and include tombstones.
 - 410 when `since > 0 AND since < users.purged_through_seq`:
 
@@ -1275,6 +1284,14 @@ RETURNING seq;
                else if lww(r) > lww(local)    -> overwrite with r (dirty=0)   // remote wins
                else                           -> set local.server_seq = r.seq, keep dirty (local wins; push next)
              lww(x) = [Date.parse(x.updatedAt), x.version, x.deviceId] compared lexicographically
+             moved away: r.profile != active profile (the server sent it via former_profiles) and the
+               rule above did not say "local wins":
+                 if this browser has a pull cursor for r.profile -> upsert r (it caches that profile, whose
+                                                                    cursor may already be past r.seq)
+                 else                                         -> hard DELETE the local row (no tombstone,
+                                                                    nothing pushed); a missing row stays missing
+               a dirty local copy newer than r is kept (local wins) and its next push, carrying the old
+               profile, moves the note back on the server.
            meta.pullCursor = resp.nextCursor (same worker transaction as applyRemote)
            until !resp.hasMore
 3. If any ids changed: broadcast notes.changed(reason "sync"), reminders.reschedule().

@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { Note } from "@wn/shared";
-import { bodyError, buildEditedNote, isChanged, MAX_BODY_LENGTH, parseTags } from "./edit-note";
+import {
+  bodyError,
+  buildEditedNote,
+  isChanged,
+  MAX_BODY_LENGTH,
+  parseTags,
+  resolveNewProfile,
+} from "./edit-note";
 
 const NOTE: Note = {
   id: "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d",
@@ -55,7 +62,13 @@ describe("bodyError", () => {
 
 describe("buildEditedNote", () => {
   const now = new Date("2026-12-12T08:00:00.000Z");
-  const edit = { body: "new body", tags: ["Todo", "todo", "b"], isTodo: true, isDone: true };
+  const edit = {
+    body: "new body",
+    tags: ["Todo", "todo", "b"],
+    isTodo: true,
+    isDone: true,
+    profile: "work",
+  };
 
   test("bumps version, advances updatedAt and sets the device", () => {
     const n = buildEditedNote(NOTE, edit, "reader-1", now);
@@ -100,18 +113,42 @@ describe("buildEditedNote", () => {
   });
 });
 
-test("buildEditedNote keeps the note's profile (a note never moves between profiles)", () => {
-  const n = buildEditedNote(NOTE, { body: "x", tags: [], isTodo: false, isDone: false }, "r");
-  expect(n.profile).toBe("work");
+describe("buildEditedNote profile", () => {
+  const base = { body: "x", tags: [], isTodo: false, isDone: false };
+  test("keeps the profile when unchanged", () => {
+    expect(buildEditedNote(NOTE, { ...base, profile: "work" }, "r").profile).toBe("work");
+  });
+  test("moves the note when the profile changes, normalised", () => {
+    expect(buildEditedNote(NOTE, { ...base, profile: "private" }, "r").profile).toBe("private");
+    expect(buildEditedNote(NOTE, { ...base, profile: " My Notes " }, "r").profile).toBe("my-notes");
+  });
+  test("keeps the old profile if the new name is invalid", () => {
+    expect(buildEditedNote(NOTE, { ...base, profile: "Bad!" }, "r").profile).toBe("work");
+  });
+});
+
+describe("resolveNewProfile", () => {
+  test("empty input is neither a profile nor an error", () => {
+    expect(resolveNewProfile("  ")).toEqual({ profile: null, error: null });
+  });
+  test("normalises valid input", () => {
+    expect(resolveNewProfile(" Side Project ")).toEqual({ profile: "side-project", error: null });
+  });
+  test("reports invalid characters and overlong names", () => {
+    expect(resolveNewProfile("a/b").error).toContain('"a/b"');
+    expect(resolveNewProfile("a".repeat(51)).error).toContain("50");
+    expect(resolveNewProfile("a".repeat(50)).error).toBeNull();
+  });
 });
 
 describe("isChanged", () => {
-  const same = { body: NOTE.body, tags: ["work"], isTodo: true, isDone: false };
+  const same = { body: NOTE.body, tags: ["work"], isTodo: true, isDone: false, profile: "work" };
   test("detects changes per field", () => {
     expect(isChanged(NOTE, same)).toBe(false);
     expect(isChanged(NOTE, { ...same, body: "x" })).toBe(true);
     expect(isChanged(NOTE, { ...same, tags: [] })).toBe(true);
     expect(isChanged(NOTE, { ...same, isDone: true })).toBe(true);
     expect(isChanged(NOTE, { ...same, isTodo: false })).toBe(true);
+    expect(isChanged(NOTE, { ...same, profile: "default" })).toBe(true);
   });
 });

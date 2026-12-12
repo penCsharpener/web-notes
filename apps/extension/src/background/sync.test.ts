@@ -14,8 +14,19 @@ class FakeServer implements SyncApi {
   purgedThrough = 0;
   pushes = 0;
   pulledProfiles: string[] = [];
+  /** Server-internal former_profiles per note id (never part of a Note). */
+  former = new Map<string, string[]>();
   put(n: Note): Note {
     const stored = { ...n, seq: ++this.seq };
+    const cur = this.notes.get(n.id);
+    if (cur && cur.profile !== n.profile) {
+      // like the real upsert: add the old profile once, drop the new one (A -> B -> A leaves [B])
+      const f = this.former.get(n.id) ?? [];
+      this.former.set(
+        n.id,
+        [...f, ...(f.includes(cur.profile) ? [] : [cur.profile])].filter((p) => p !== n.profile),
+      );
+    }
     this.notes.set(n.id, stored);
     return stored;
   }
@@ -38,13 +49,20 @@ class FakeServer implements SyncApi {
     });
     return { results, serverTime: new Date().toISOString() };
   }
-  /** Like the real server: only `profile`'s notes; at the end the cursor jumps to the max seq. */
+  /**
+   * Like the real server: `profile`'s notes plus notes that moved away from it (former_profiles, with
+   * their new profile); at the end the cursor jumps to the max seq.
+   */
   async pull(since: number, limit: number, profile: string): Promise<PullResponse> {
     this.pulledProfiles.push(profile);
     if (since > 0 && since < this.purgedThrough)
       throw new ApiError("cursorExpired", "expired", 410);
     const all = [...this.notes.values()]
-      .filter((n) => (n.seq ?? 0) > since && n.profile === profile)
+      .filter(
+        (n) =>
+          (n.seq ?? 0) > since &&
+          (n.profile === profile || (this.former.get(n.id) ?? []).includes(profile)),
+      )
       .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
     const page = all.slice(0, limit);
     const hasMore = all.length > limit;
@@ -360,6 +378,130 @@ describe("profiles", () => {
     expect(c.repo.get(goneWork.id)).toBeNull();
     expect(c.repo.get(keptDefault.id)).not.toBeNull();
     expect(c.repo.metaGet("fullResync:work")).toBe("0");
+  });
+
+  /** What the reader does: push the note with another profile (normal LWW update). */
+  const moveOnServer = (id: string, profile: string, mins = 1): Note => {
+    const cur = server.notes.get(id);
+    if (!cur) throw new Error("no such note");
+    return server.put({
+      ...cur,
+      profile,
+      version: cur.version + 1,
+      updatedAt: new Date(Date.parse(cur.updatedAt) + mins * 60_000).toISOString(),
+      deviceId: "reader",
+    });
+  };
+
+  test("a note moved to another profile is deleted locally, without pushing anything", async () => {
+    const c = client(server);
+    const a = server.put(note());
+    await c.sync();
+    expect(c.repo.get(a.id)).not.toBeNull();
+
+    moveOnServer(a.id, "work");
+    const pushes = server.pushes;
+    const out = await c.sync();
+    expect(out.received).toBe(1);
+    expect(out.changedIds).toContain(a.id);
+    expect(c.repo.get(a.id)).toBeNull();
+    expect(c.repo.counts().pending).toBe(0);
+    expect(server.pushes).toBe(pushes);
+    expect(server.notes.get(a.id)?.profile).toBe("work");
+
+    // Later edits in "work" still reach this browser once each (former_profiles) but are not stored.
+    moveOnServer(a.id, "work");
+    await c.sync();
+    expect(c.repo.get(a.id)).toBeNull();
+    expect(c.repo.exportAll()).toHaveLength(0);
+  });
+
+  test("a note moved into the active profile is pulled normally", async () => {
+    const c = client(server, "u1", "work");
+    const a = server.put(note());
+    await c.sync();
+    expect(c.repo.get(a.id)).toBeNull();
+    moveOnServer(a.id, "work");
+    await c.sync();
+    expect(c.repo.get(a.id)?.profile).toBe("work");
+  });
+
+  test("A -> B -> A: the browser of B drops it, the browser of A gets it back", async () => {
+    const ca = client(server, "u1", "a");
+    const cb = client(server, "u1", "b");
+    const n1 = server.put(note({ profile: "a" }));
+    await ca.sync();
+    moveOnServer(n1.id, "b");
+    await ca.sync();
+    await cb.sync();
+    expect(ca.repo.get(n1.id)).toBeNull();
+    expect(cb.repo.get(n1.id)?.profile).toBe("b");
+    moveOnServer(n1.id, "a", 2);
+    expect(server.former.get(n1.id)).toEqual(["b"]);
+    await ca.sync();
+    await cb.sync();
+    expect(ca.repo.get(n1.id)?.profile).toBe("a");
+    expect(cb.repo.get(n1.id)).toBeNull();
+  });
+
+  test("a local edit newer than the move wins and moves the note back", async () => {
+    const c = client(server);
+    const a = server.put(note());
+    await c.sync();
+    moveOnServer(a.id, "work");
+    const local = c.repo.get(a.id);
+    if (!local) throw new Error("missing");
+    c.repo.put({
+      note: {
+        ...local,
+        body: "edited offline",
+        version: local.version + 1,
+        updatedAt: new Date(Date.parse(local.updatedAt) + 10 * 60_000).toISOString(),
+      },
+      dirty: true,
+    });
+    await c.sync(); // push runs first: the newer local edit (profile "default") is applied
+    expect(server.notes.get(a.id)?.profile).toBe("default");
+    expect(server.former.get(a.id)).toEqual(["work"]);
+    expect(c.repo.get(a.id)?.body).toBe("edited offline");
+    expect(c.repo.counts().pending).toBe(0);
+  });
+
+  test("a local edit older than the move loses and the note is deleted locally", async () => {
+    const c = client(server);
+    const a = server.put(note());
+    await c.sync();
+    const local = c.repo.get(a.id);
+    if (!local) throw new Error("missing");
+    moveOnServer(a.id, "work", 10);
+    c.repo.put({
+      note: {
+        ...local,
+        body: "older edit",
+        version: local.version + 1,
+        updatedAt: new Date(Date.parse(local.updatedAt) + 60_000).toISOString(),
+      },
+      dirty: true,
+    });
+    await c.sync(); // push: stale; pull: the move arrives and the row goes away
+    expect(server.notes.get(a.id)?.profile).toBe("work");
+    expect(c.repo.get(a.id)).toBeNull();
+    expect(c.repo.counts().pending).toBe(0);
+  });
+
+  test("a moved note stays under its new profile when this browser also syncs that profile", async () => {
+    const c = client(server, "u1", "work");
+    await c.sync(); // creates the "work" cursor
+    c.settings.profile = "default";
+    const a = server.put(note());
+    await c.sync();
+    moveOnServer(a.id, "work");
+    await c.sync();
+    // the "work" cursor may already be past the move, so the row is kept for "work"
+    expect(c.repo.get(a.id)?.profile).toBe("work");
+    c.settings.profile = "work";
+    await c.sync();
+    expect(c.repo.get(a.id)?.profile).toBe("work");
   });
 
   test("changing identity resets the cursors of all profiles", async () => {

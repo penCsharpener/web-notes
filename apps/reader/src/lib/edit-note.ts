@@ -1,4 +1,4 @@
-import type { Note } from "@wn/shared";
+import { MAX_PROFILE_CHARS, type Note, normalizeProfile } from "@wn/shared";
 
 /** Server limits (apps/api Contracts/NoteValidation.cs). */
 export const MAX_TAGS = 20;
@@ -11,6 +11,7 @@ export interface NoteEdit {
   tags: string[];
   isTodo: boolean;
   isDone: boolean;
+  profile: string;
 }
 
 export interface ParsedTags {
@@ -42,10 +43,32 @@ export function bodyError(body: string): string | null {
     : null;
 }
 
+export interface ResolvedProfile {
+  /** The normalised profile name, or null while the input is empty or invalid. */
+  profile: string | null;
+  /** Problem to show inline; null when valid or still empty. */
+  error: string | null;
+}
+
+/** Validate the "New profile" text field: trim, lowercase, spaces to "-", then the server rule. */
+export function resolveNewProfile(input: string): ResolvedProfile {
+  if (!input.trim()) return { profile: null, error: null };
+  const profile = normalizeProfile(input);
+  if (profile) return { profile, error: null };
+  return {
+    profile: null,
+    error:
+      input.trim().length > MAX_PROFILE_CHARS
+        ? `Profile names can be at most ${MAX_PROFILE_CHARS} characters.`
+        : `"${input.trim()}" is not a valid profile name. Use letters, digits, _ and - only.`,
+  };
+}
+
 /** True when the edit changes anything compared to the note. */
 export function isChanged(note: Note, edit: NoteEdit): boolean {
   return (
     edit.body !== note.body ||
+    edit.profile !== note.profile ||
     edit.isTodo !== note.isTodo ||
     (edit.isTodo && edit.isDone !== note.isDone) ||
     edit.tags.length !== note.tags.length ||
@@ -54,7 +77,7 @@ export function isChanged(note: Note, edit: NoteEdit): boolean {
 }
 
 /**
- * The note to push for an edit: new body/tags/todo state, version + 1, updatedAt now
+ * The note to push for an edit: new body/tags/profile/todo state, version + 1, updatedAt now
  * (strictly after the previous updatedAt so last-write-wins applies), and this device as the editor.
  * All other fields are kept unchanged.
  */
@@ -72,6 +95,7 @@ export function buildEditedNote(
     tags: parseTags(edit.tags.join(" ")).tags,
     isTodo: edit.isTodo,
     isDone: edit.isTodo && edit.isDone,
+    profile: normalizeProfile(edit.profile) ?? note.profile,
     updatedAt: new Date(ts).toISOString(),
     version: note.version + 1,
     deviceId,

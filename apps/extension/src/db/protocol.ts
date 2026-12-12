@@ -27,7 +27,10 @@ export interface DbParams {
   "notes.tags": { profile: string };
   "notes.dirty": { limit: number };
   "notes.applyPushResults": { results: PushApplyResult[] };
-  /** `cursor` is stored as the pull cursor of `profile` (required with a cursor). */
+  /**
+   * `cursor` is stored as the pull cursor of `profile` (required with a cursor). With `profile`, a note
+   * whose profile differs moved away from it and is deleted locally (see Repo.applyRemote).
+   */
   "notes.applyRemote": {
     notes: Note[];
     cursor?: string;

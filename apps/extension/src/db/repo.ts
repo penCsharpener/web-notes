@@ -144,6 +144,21 @@ export class Repo {
         const row = this.rowById(remote.id);
         const local = row ? { note: rowToNote(row), dirty: row.dirty === 1 } : null;
         const decision = decideRemote(local, remote);
+        if (p.profile !== undefined && remote.profile !== p.profile && decision !== "keepLocal") {
+          // Moved away: the server returns a note that left the pulled profile (former_profiles) with
+          // its new profile. If this browser also caches the new profile (it has a cursor for it), that
+          // profile's pull may already be past this seq, so keep the row there; otherwise drop it for
+          // good (no tombstone, nothing pushed). A dirty, newer local copy wins as usual (keepLocal below)
+          // and its next push moves the note back.
+          if (this.metaGet(pullCursorKey(remote.profile)) !== null) {
+            this.upsert(remote, false);
+            changed.push(remote.id);
+          } else if (row) {
+            this.db.exec("DELETE FROM notes WHERE id = $id", { $id: remote.id });
+            changed.push(remote.id);
+          }
+          continue;
+        }
         if (decision === "keepLocal") {
           this.db.exec("UPDATE notes SET server_seq = $seq WHERE id = $id", {
             $seq: remote.seq,

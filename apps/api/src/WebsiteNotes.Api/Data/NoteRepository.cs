@@ -30,6 +30,15 @@ public sealed class NoteRepository(NpgsqlDataSource ds)
           remind_at = EXCLUDED.remind_at, expires_at = EXCLUDED.expires_at, updated_at = EXCLUDED.updated_at,
           deleted_at = EXCLUDED.deleted_at, version = EXCLUDED.version, device_id = EXCLUDED.device_id,
           profile = EXCLUDED.profile,
+          -- A profile change records the old profile (once) and drops the new one, so A -> B -> A leaves {B}.
+          -- "notes.*" is the row before this update, so these expressions see the old profile.
+          former_profiles = CASE
+            WHEN EXCLUDED.profile = notes.profile THEN notes.former_profiles
+            ELSE array_remove(
+              CASE WHEN notes.profile = ANY(notes.former_profiles) THEN notes.former_profiles
+                   ELSE notes.former_profiles || notes.profile END,
+              EXCLUDED.profile)
+          END,
           seq = nextval('note_seq'), server_updated_at = now()
         WHERE (EXCLUDED.updated_at, EXCLUDED.version, EXCLUDED.device_id COLLATE "C")
             > (notes.updated_at, notes.version, notes.device_id COLLATE "C")
@@ -118,10 +127,22 @@ public sealed class NoteRepository(NpgsqlDataSource ds)
                 "SELECT purged_through_seq FROM users WHERE id = @UserId", new { UserId = userId }, tx, cancellationToken: ct));
             if (purged is { } p && since < p) return new PullResult([], p);
         }
-        var profileFilter = profile is null ? "" : " AND profile = @Profile";
+        // With a profile: the profile's own notes plus notes that moved away from it (former_profiles), so the old
+        // profile's browsers see the move once per change and drop their copy. Two disjoint branches, each read
+        // in seq order from its own index (ix_notes_user_profile_seq, ix_notes_user_seq_moved).
+        var sql = profile is null
+            ? $"SELECT {Cols} FROM notes WHERE user_id = @UserId AND seq > @Since ORDER BY seq LIMIT @LimitPlusOne"
+            : $"""
+               (SELECT {Cols} FROM notes WHERE user_id = @UserId AND profile = @Profile AND seq > @Since
+                ORDER BY seq LIMIT @LimitPlusOne)
+               UNION ALL
+               (SELECT {Cols} FROM notes WHERE user_id = @UserId AND cardinality(former_profiles) > 0
+                  AND @Profile = ANY(former_profiles) AND profile <> @Profile AND seq > @Since
+                ORDER BY seq LIMIT @LimitPlusOne)
+               ORDER BY seq LIMIT @LimitPlusOne
+               """;
         var rows = await c.QueryAsync<NoteRow>(new CommandDefinition(
-            $"SELECT {Cols} FROM notes WHERE user_id = @UserId{profileFilter} AND seq > @Since ORDER BY seq LIMIT @LimitPlusOne",
-            new { UserId = userId, Since = since, LimitPlusOne = limitPlusOne, Profile = profile }, tx, cancellationToken: ct));
+            sql, new { UserId = userId, Since = since, LimitPlusOne = limitPlusOne, Profile = profile }, tx, cancellationToken: ct));
         var list = rows.Select(r => r.ToDto()).ToList();
         long? maxSeq = null;
         if (profile is not null)

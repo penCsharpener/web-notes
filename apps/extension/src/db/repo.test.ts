@@ -420,6 +420,58 @@ describe("profiles", () => {
     expect(repo.get(d.id)).not.toBeNull();
   });
 
+  test("applyRemote: a note that moved away from the pulled profile is deleted locally", () => {
+    const clean = note({ seq: 1 });
+    const absent = note({ seq: 2 });
+    const dirtyOld = note({ seq: 3 });
+    const dirtyNew = note({ seq: 4 });
+    repo.put({ note: clean, dirty: false });
+    repo.put({ note: dirtyOld, dirty: true });
+    repo.put({ note: dirtyNew, dirty: true });
+    const later = (n: Note, mins: number): string =>
+      new Date(Date.parse(n.updatedAt) + mins * 60_000).toISOString();
+    const moved = (n: Note, mins: number, seq: number): Note => ({
+      ...n,
+      profile: "work",
+      version: n.version + 1,
+      updatedAt: later(n, mins),
+      seq,
+    });
+    // dirtyNew was edited locally after the move: the local edit wins (LWW), like any dirty note.
+    repo.put({ note: { ...dirtyNew, updatedAt: later(dirtyNew, 10), version: 5 }, dirty: true });
+    const res = repo.applyRemote({
+      notes: [
+        moved(clean, 1, 5),
+        moved(absent, 1, 6),
+        moved(dirtyOld, 1, 7),
+        moved(dirtyNew, 1, 8),
+      ],
+      cursor: "8",
+      profile: "default",
+    });
+    expect(repo.get(clean.id)).toBeNull();
+    expect(repo.get(absent.id)).toBeNull(); // never inserted
+    expect(repo.get(dirtyOld.id)).toBeNull(); // the move is newer than the local edit
+    expect(repo.get(dirtyNew.id)?.profile).toBe("default");
+    expect(repo.get(dirtyNew.id)?.version).toBe(5);
+    expect(repo.dirty(10).map((x) => x.id)).toEqual([dirtyNew.id]); // pushed back next sync
+    expect(res.changedIds.sort()).toEqual([clean.id, dirtyOld.id].sort());
+    expect(repo.metaGet("pullCursor:default")).toBe("8");
+  });
+
+  test("applyRemote: a moved-away note is kept under its new profile when that profile is cached", () => {
+    const d = note({ seq: 1 });
+    repo.put({ note: d, dirty: false });
+    repo.applyRemote({ notes: [], cursor: "9", profile: "work" }); // this browser also syncs "work"
+    repo.applyRemote({
+      notes: [{ ...d, profile: "work", version: 2, seq: 2 }],
+      cursor: "2",
+      profile: "default",
+    });
+    expect(repo.get(d.id)?.profile).toBe("work");
+    expect(repo.search({ filter: { profile: "default" }, now: Date.now() }).total).toBe(0);
+  });
+
   test("cursors are stored per profile and reset together", () => {
     repo.applyRemote({ notes: [], cursor: "7", profile: "work" });
     repo.applyRemote({ notes: [], cursor: "3", profile: "default" });
